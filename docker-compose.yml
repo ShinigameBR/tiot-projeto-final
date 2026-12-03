@@ -1,0 +1,39 @@
+name: fazenda-iot
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: fazenda-mosquitto
+    restart: unless-stopped
+    ports:
+      # MQTT "cru" — usado pelo simulador, bot, agente e pelo HA
+      - "1883:1883"
+      # MQTT sobre WebSocket — usado pela fazenda 3D no navegador
+      - "9001:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config:ro
+      - mosquitto-data:/mosquitto/data
+    networks:
+      - fazenda
+
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: fazenda-ha
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    ports:
+      - "8123:8123"
+    environment:
+      TZ: America/Sao_Paulo
+    volumes:
+      - ./homeassistant:/config
+    networks:
+      - fazenda
+
+volumes:
+  mosquitto-data:
+
+networks:
+  fazenda:
+    driver: bridge

@@ -1,0 +1,43 @@
+# Dependencias
+node_modules/
+
+# Arquivos do ambiente local de ferramentas (NAO fazem parte do projeto)
+# As barras iniciais ancoram a regra na raiz: os package.json dos servicos
+# (agent/, sensor-sim/, whatsapp-bot/, farm3d/) continuam versionados.
+/package.json
+/package-lock.json
+
+# Segredos
+.env
+.env.local
+*.key
+mosquitto/config/passwd
+
+# Sessao do WhatsApp (NUNCA versionar: contem a sessao logada do seu chip)
+.wwebjs_auth/
+.wwebjs_cache/
+
+# Home Assistant (estado local, nao configuracao)
+homeassistant/.storage/
+homeassistant/home-assistant.log
+homeassistant/home-assistant.log.*
+homeassistant/home-assistant_v2.db
+homeassistant/home-assistant_v2.db-*
+homeassistant/.cloud/
+homeassistant/.cache/
+homeassistant/deps/
+homeassistant/tts/
+homeassistant/backups/
+homeassistant/.uuid
+
+# Dados gerados em tempo de execucao
+agent/data/
+*.log
+
+# Build da fazenda 3D
+farm3d/dist/
+farm3d/.vite/
+
+# Sistema
+.DS_Store
+Thumbs.db

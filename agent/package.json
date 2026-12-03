@@ -1,0 +1,17 @@
+{
+  "name": "fazenda-agente",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agente LLM com tool calling, allowlist, confirmacao, auditoria e fallback.",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node tests/ferramentas.test.mjs"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "mqtt": "^5.14.1",
+    "openai": "^6.9.1"
+  }
+}

@@ -1,0 +1,61 @@
+# ===========================================================================
+# Tema "Fazenda Inteligente"
+# Aplicado por dashboard (theme: fazenda) ou em Perfil > Tema.
+# Paleta: verde-folha, terra e cores de alerta para irrigacao/calor.
+# ===========================================================================
+
+fazenda:
+  # --- base ---------------------------------------------------------------
+  primary-color: "#2e7d32"
+  accent-color: "#7cb342"
+  dark-primary-color: "#1b5e20"
+  light-primary-color: "#a5d6a7"
+
+  primary-background-color: "#f4f7f1"
+  secondary-background-color: "#ffffff"
+  primary-text-color: "#1f2a20"
+  secondary-text-color: "#5b6b5c"
+  disabled-text-color: "#9aa89b"
+  divider-color: "rgba(46, 125, 50, 0.12)"
+
+  # --- cartoes ------------------------------------------------------------
+  card-background-color: "#ffffff"
+  ha-card-background: "#ffffff"
+  ha-card-border-radius: "18px"
+  ha-card-border-width: "0"
+  ha-card-box-shadow: "0 6px 24px rgba(31, 42, 32, 0.08)"
+
+  # --- barra lateral ------------------------------------------------------
+  sidebar-background-color: "#1b3b22"
+  sidebar-icon-color: "#c8e6c9"
+  sidebar-text-color: "#e8f5e9"
+  sidebar-selected-icon-color: "#ffffff"
+  sidebar-selected-text-color: "#ffffff"
+  sidebar-selected-background-color: "rgba(255, 255, 255, 0.12)"
+
+  # --- estados ------------------------------------------------------------
+  state-icon-color: "#2e7d32"
+  state-icon-active-color: "#f9a825"
+  state-active-color: "#f9a825"
+  state-inactive-color: "#90a4ae"
+  state-unavailable-color: "#c62828"
+
+  success-color: ["#2e7d32", "#66bb6a"]
+  warning-color: ["#ef6c00", "#ffa726"]
+  error-color: ["#c62828", "#e53935"]
+  info-color: ["#1565c0", "#42a5f5"]
+
+  # --- graficos -----------------------------------------------------------
+  graph-colors: "#2e7d32, #f9a825, #1565c0, #8d6e63, #7cb342"
+  history-period-color: "#2e7d32"
+
+  # --- fundo do dashboard -------------------------------------------------
+  # Imagem em homeassistant/www/backgrounds/fazenda.svg -> /local/backgrounds/fazenda.svg
+  lovelace-background: >-
+    linear-gradient(rgba(244, 247, 241, 0.82), rgba(244, 247, 241, 0.82)),
+    center / cover no-repeat fixed url('/local/backgrounds/fazenda.svg')
+
+  # --- modo quiosque / tablet --------------------------------------------
+  app-header-background-color: "rgba(27, 59, 34, 0.92)"
+  app-header-text-color: "#ffffff"
+  ha-card-header-color: "#1f2a20"

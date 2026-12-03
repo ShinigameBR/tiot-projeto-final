@@ -1,0 +1,142 @@
+# ===========================================================================
+# Automacoes DETERMINISTICAS da fazenda (nao dependem do LLM).
+# Se o agente cair, estas continuam funcionando — requisito de fallback.
+# ===========================================================================
+
+- id: fazenda_alerta_temperatura_alta
+  alias: "[Fazenda] Alerta de temperatura alta"
+  description: >-
+    Requisito minimo 3: temperatura >= 30 C por 2 min gera alerta no WhatsApp.
+    Caminho fixo HA -> MQTT -> bot, sem passar pelo agente LLM.
+  mode: single
+  trigger:
+    - platform: numeric_state
+      entity_id: sensor.fazenda_temperatura
+      above: 30
+      for:
+        minutes: 2
+  variables:
+    destino: !secret whatsapp_alert_number
+    temperatura: "{{ states('sensor.fazenda_temperatura') }}"
+    umidade: "{{ states('sensor.fazenda_umidade') }}"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        qos: 1
+        retain: false
+        payload: >-
+          {{ {'to': destino,
+              'body': 'ALERTA DE TEMPERATURA - Estufa em ' ~ temperatura ~ ' C (limite: 30 C). ' ~
+                        'Umidade relativa: ' ~ umidade ~ '%. ' ~
+                        'Diga "liga o exaustor" para eu acionar a ventilacao.'} | tojson }}
+
+- id: fazenda_alerta_solo_seco
+  alias: "[Fazenda] Alerta de solo seco"
+  description: "Umidade do solo abaixo de 35% por 5 min -> alerta no WhatsApp."
+  mode: single
+  trigger:
+    - platform: numeric_state
+      entity_id: sensor.fazenda_umidade_solo
+      below: 35
+      for:
+        minutes: 5
+  variables:
+    destino: !secret whatsapp_alert_number
+    solo: "{{ states('sensor.fazenda_umidade_solo') }}"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        qos: 1
+        retain: false
+        payload: >-
+          {{ {'to': destino,
+              'body': 'ALERTA DE SECA - Umidade do solo do canteiro 1 em ' ~ solo ~
+                        '% (minimo recomendado: 35%). A irrigacao automatica assume em instantes se a umidade continuar caindo.'} | tojson }}
+
+- id: fazenda_irrigacao_automatica
+  alias: "[Fazenda] Irrigacao automatica de emergencia"
+  description: >-
+    Regra critica fora do LLM: solo abaixo de 30% por 5 min -> irriga por 8 min.
+    Serve como demonstracao de que a seguranca nao depende do modelo.
+  mode: single
+  max_exceeded: silent
+  trigger:
+    - platform: numeric_state
+      entity_id: sensor.fazenda_umidade_solo
+      below: 30
+      for:
+        minutes: 5
+  condition:
+    - condition: state
+      entity_id: switch.fazenda_irrigacao
+      state: "off"
+  action:
+    - service: switch.turn_on
+      target:
+        entity_id: switch.fazenda_irrigacao
+    - delay:
+        minutes: 8
+    - service: switch.turn_off
+      target:
+        entity_id: switch.fazenda_irrigacao
+
+- id: fazenda_alerta_sensor_offline
+  alias: "[Fazenda] Alerta de sensor offline"
+  description: >-
+    Tratamento de falha: se a estacao parar de publicar, o HA marca a entidade
+    como indisponivel e avisa no WhatsApp em vez de exibir dado velho.
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: binary_sensor.fazenda_estacao_online
+      to: "off"
+      for:
+        minutes: 2
+    - platform: state
+      entity_id: binary_sensor.fazenda_estacao_online
+      to: "unavailable"
+      for:
+        minutes: 2
+  variables:
+    destino: !secret whatsapp_alert_number
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        qos: 1
+        retain: false
+        payload: >-
+          {{ {'to': destino,
+              'body': 'FALHA DE SENSOR - A estacao da estufa parou de publicar ha mais de 2 minutos. ' ~
+                        'As leituras de temperatura e umidade estao congeladas. Verifique a alimentacao do ESP32 / processo do simulador.'} | tojson }}
+
+- id: fazenda_resumo_diario
+  alias: "[Fazenda] Resumo diario inteligente (18h)"
+  description: >-
+    Desafio de criatividade: relatorio diario automatico as 18h.
+    Usa as metricas de 24h da integracao statistics.
+  mode: single
+  trigger:
+    - platform: time
+      at: "18:00:00"
+  variables:
+    destino: !secret whatsapp_alert_number
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        qos: 1
+        retain: false
+        payload: >-
+          {{ {'to': destino,
+              'body': 'RESUMO DO DIA - Fazenda Inteligente' ~ '\n' ~
+                        '- Temperatura agora: ' ~ states('sensor.fazenda_temperatura') ~ ' C (media 24h: ' ~
+                          states('sensor.fazenda_temperatura_media_24h') ~ ' C, maxima: ' ~
+                          states('sensor.fazenda_temperatura_maxima_24h') ~ ' C)' ~ '\n' ~
+                        '- Umidade agora: ' ~ states('sensor.fazenda_umidade') ~ '% (minima 24h: ' ~
+                          states('sensor.fazenda_umidade_minima_24h') ~ '%)' ~ '\n' ~
+                        '- Umidade do solo: ' ~ states('sensor.fazenda_umidade_solo') ~ '%' ~ '\n' ~
+                        '- Cenario atual: ' ~ states('sensor.fazenda_cenario') ~ '\n' ~
+                        'Bom descanso! Envie /status se quiser detalhes.'} | tojson }}

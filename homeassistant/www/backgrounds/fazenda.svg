@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e8f1e6"/>
+      <stop offset="55%" stop-color="#dfeadb"/>
+      <stop offset="100%" stop-color="#d3e0cd"/>
+    </linearGradient>
+
+    <radialGradient id="sol" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffe9b8" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#ffe0a3" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#ffe0a3" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="morro1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b9cba8"/>
+      <stop offset="100%" stop-color="#a9bf98"/>
+    </linearGradient>
+
+    <linearGradient id="morro2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a4bd8f"/>
+      <stop offset="100%" stop-color="#93ad7d"/>
+    </linearGradient>
+
+    <linearGradient id="campo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#93a97d"/>
+      <stop offset="100%" stop-color="#87996f"/>
+    </linearGradient>
+
+    <linearGradient id="vidro" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.12"/>
+    </linearGradient>
+
+    <linearGradient id="terra" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c3b193"/>
+      <stop offset="100%" stop-color="#b3a184"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ceu -->
+  <rect width="1600" height="900" fill="url(#ceu)"/>
+
+  <!-- sol difuso -->
+  <circle cx="1240" cy="200" r="330" fill="url(#sol)"/>
+  <circle cx="1240" cy="200" r="62" fill="#fff3cf" opacity="0.75"/>
+
+  <!-- nuvens suaves -->
+  <g fill="#ffffff" opacity="0.35">
+    <ellipse cx="330" cy="170" rx="150" ry="34"/>
+    <ellipse cx="430" cy="150" rx="98" ry="26"/>
+    <ellipse cx="880" cy="120" rx="120" ry="28"/>
+    <ellipse cx="986" cy="140" rx="76" ry="20"/>
+  </g>
+
+  <!-- morros ao fundo -->
+  <path d="M0 470 C 170 400, 330 452, 470 424 C 640 390, 760 452, 920 436 C 1100 418, 1240 380, 1400 410 C 1500 428, 1560 418, 1600 404 L1600 620 L0 620 Z" fill="url(#morro1)" opacity="0.85"/>
+  <path d="M0 540 C 190 496, 300 546, 470 518 C 660 486, 800 540, 980 520 C 1180 498, 1330 470, 1600 512 L1600 700 L0 700 Z" fill="url(#morro2)" opacity="0.9"/>
+
+  <!-- campo em primeiro plano -->
+  <path d="M0 610 C 260 574, 520 626, 800 604 C 1080 582, 1330 632, 1600 596 L1600 900 L0 900 Z" fill="url(#campo)"/>
+
+  <!-- sulcos de plantio -->
+  <g stroke="#ffffff" stroke-opacity="0.14" stroke-width="3">
+    <path d="M-40 690 C 300 664, 640 712, 960 686 C 1240 664, 1440 700, 1660 676"/>
+    <path d="M-40 744 C 320 716, 660 766, 980 738 C 1260 714, 1460 752, 1660 728"/>
+    <path d="M-40 802 C 340 772, 680 822, 1000 792 C 1280 766, 1480 806, 1660 780"/>
+    <path d="M-40 862 C 360 830, 700 878, 1020 850 C 1300 824, 1500 862, 1660 838"/>
+  </g>
+
+  <!-- estufa -->
+  <g transform="translate(470 300)">
+    <!-- base -->
+    <rect x="-14" y="286" width="668" height="18" rx="4" fill="#b7c3ac" opacity="0.9"/>
+
+    <!-- vidro do corpo -->
+    <rect x="0" y="96" width="640" height="192" fill="url(#vidro)" stroke="#ffffff" stroke-opacity="0.55" stroke-width="5"/>
+
+    <!-- telhado -->
+    <path d="M-6 96 L320 -22 L646 96" fill="url(#vidro)" stroke="#ffffff" stroke-opacity="0.55" stroke-width="5" stroke-linejoin="round"/>
+
+    <!-- estrutura -->
+    <g stroke="#ffffff" stroke-opacity="0.42" stroke-width="4" fill="none">
+      <path d="M0 96 L0 288"/>
+      <path d="M640 96 L640 288"/>
+      <path d="M160 96 L160 288"/>
+      <path d="M320 96 L320 288"/>
+      <path d="M480 96 L480 288"/>
+      <path d="M0 96 L640 96"/>
+      <path d="M320 -22 L320 96"/>
+      <path d="M160 40 L160 96"/>
+      <path d="M480 40 L480 96"/>
+    </g>
+
+    <!-- canteiros internos -->
+    <g opacity="0.75">
+      <rect x="52" y="212" width="536" height="30" rx="8" fill="url(#terra)"/>
+      <rect x="52" y="252" width="536" height="30" rx="8" fill="url(#terra)"/>
+      <g fill="#8fae72">
+        <circle cx="96" cy="206" r="11"/>
+        <circle cx="146" cy="206" r="11"/>
+        <circle cx="196" cy="206" r="11"/>
+        <circle cx="246" cy="206" r="11"/>
+        <circle cx="296" cy="206" r="11"/>
+        <circle cx="346" cy="206" r="11"/>
+        <circle cx="396" cy="206" r="11"/>
+        <circle cx="446" cy="206" r="11"/>
+        <circle cx="496" cy="206" r="11"/>
+        <circle cx="546" cy="206" r="11"/>
+        <circle cx="126" cy="246" r="11"/>
+        <circle cx="176" cy="246" r="11"/>
+        <circle cx="226" cy="246" r="11"/>
+        <circle cx="276" cy="246" r="11"/>
+        <circle cx="326" cy="246" r="11"/>
+        <circle cx="376" cy="246" r="11"/>
+        <circle cx="426" cy="246" r="11"/>
+        <circle cx="476" cy="246" r="11"/>
+        <circle cx="526" cy="246" r="11"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- arvores laterais -->
+  <g opacity="0.55">
+    <g transform="translate(150 430)">
+      <rect x="-6" y="40" width="12" height="70" fill="#a8967a"/>
+      <circle cx="0" cy="20" r="58" fill="#9db489"/>
+      <circle cx="-38" cy="46" r="40" fill="#a8be93"/>
+    </g>
+    <g transform="translate(1400 400) scale(0.85)">
+      <rect x="-6" y="40" width="12" height="70" fill="#a8967a"/>
+      <circle cx="0" cy="20" r="58" fill="#9db489"/>
+      <circle cx="38" cy="46" r="40" fill="#a8be93"/>
+    </g>
+  </g>
+
+  <!-- verniz claro: mantem os cartoes legiveis -->
+  <rect width="1600" height="900" fill="#f4f7f1" opacity="0.22"/>
+</svg>

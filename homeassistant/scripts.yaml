@@ -1,0 +1,47 @@
+# ===========================================================================
+# Scripts reutilizaveis (chamados pelo dashboard, pelas automacoes
+# ou pelo comando de fallback do agente: /rotina_regar).
+# ===========================================================================
+
+rotina_regar_5min:
+  alias: "Regar por 5 minutos"
+  description: "Liga a irrigacao, espera 5 min e desliga. Usado no painel e no fallback."
+  mode: single
+  icon: mdi:watering-can
+  sequence:
+    - service: switch.turn_on
+      target:
+        entity_id: switch.fazenda_irrigacao
+    - delay:
+        minutes: 5
+    - service: switch.turn_off
+      target:
+        entity_id: switch.fazenda_irrigacao
+
+rotina_ventilar_10min:
+  alias: "Ventilar por 10 minutos"
+  description: "Liga o exaustor, espera 10 min e desliga."
+  mode: single
+  icon: mdi:fan
+  sequence:
+    - service: switch.turn_on
+      target:
+        entity_id: switch.fazenda_exaustor
+    - delay:
+        minutes: 10
+    - service: switch.turn_off
+      target:
+        entity_id: switch.fazenda_exaustor
+
+desligar_tudo:
+  alias: "Desligar todos os atuadores"
+  description: "Botao de panico: desliga exaustor, irrigacao e iluminacao."
+  mode: single
+  icon: mdi:power-off
+  sequence:
+    - service: switch.turn_off
+      target:
+        entity_id:
+          - switch.fazenda_exaustor
+          - switch.fazenda_irrigacao
+          - switch.fazenda_iluminacao

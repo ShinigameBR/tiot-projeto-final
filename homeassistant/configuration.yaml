@@ -1,0 +1,74 @@
+# ===========================================================================
+# Fazenda Inteligente — configuracao principal do Home Assistant
+# ===========================================================================
+# O broker MQTT NAO e declarado aqui: ele e adicionado pela interface
+# (Configuracoes > Dispositivos e servicos > Adicionar integracao > MQTT).
+# O simulador publica MQTT Discovery, entao as entidades aparecem sozinhas.
+# Passo a passo no README.md.
+# ===========================================================================
+
+homeassistant:
+  name: Fazenda Inteligente
+  latitude: -30.0346
+  longitude: -51.2177
+  elevation: 30
+  unit_system: metric
+  time_zone: America/Sao_Paulo
+  country: BR
+  currency: BRL
+  language: pt-BR
+
+default_config:
+
+frontend:
+  themes: !include_dir_merge_named themes
+
+lovelace:
+  mode: storage
+  dashboards:
+    fazenda-dashboard:
+      mode: yaml
+      title: Fazenda
+      icon: mdi:sprout
+      show_in_sidebar: true
+      filename: dashboards/fazenda.yaml
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+
+# Metricas de 24h: alimentam o resumo diario e o dashboard.
+# (a integracao `statistics` ja vem no default_config)
+sensor:
+  - platform: statistics
+    name: "Fazenda Temperatura Media 24h"
+    unique_id: fazenda_temperatura_media_24h
+    entity_id: sensor.fazenda_temperatura
+    state_characteristic: mean
+    max_age:
+      hours: 24
+    sampling_size: 2000
+
+  - platform: statistics
+    name: "Fazenda Temperatura Maxima 24h"
+    unique_id: fazenda_temperatura_maxima_24h
+    entity_id: sensor.fazenda_temperatura
+    state_characteristic: value_max
+    max_age:
+      hours: 24
+    sampling_size: 2000
+
+  - platform: statistics
+    name: "Fazenda Umidade Minima 24h"
+    unique_id: fazenda_umidade_minima_24h
+    entity_id: sensor.fazenda_umidade
+    state_characteristic: value_min
+    max_age:
+      hours: 24
+    sampling_size: 2000
+
+recorder:
+  purge_keep_days: 14
+  exclude:
+    domains:
+      - update
+      - persistent_notification

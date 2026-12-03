@@ -1,0 +1,15 @@
+{
+  "name": "fazenda-sensor-sim",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Simulador da estacao meteorologica + atuadores da fazenda (publica em MQTT com MQTT Discovery).",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "mqtt": "^5.14.1"
+  }
+}

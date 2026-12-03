@@ -1,0 +1,162 @@
+# ===========================================================================
+# Dashboard "Fazenda Inteligente" (Lovelace em modo YAML -> versionado no git)
+# Aparece na barra lateral do Home Assistant.
+# Todas as entidades abaixo sao criadas via MQTT Discovery pelo simulador.
+# ===========================================================================
+title: Fazenda Inteligente
+views:
+  # -------------------------------------------------------------------------
+  - title: Painel
+    path: painel
+    icon: mdi:sprout
+    theme: fazenda
+    cards:
+      - type: markdown
+        content: >-
+          ## 🌱 Fazenda Inteligente
+
+          Estufa monitorada em tempo real · broker MQTT · agente LLM no WhatsApp
+
+          **Cenário ativo:** {{ states('sensor.fazenda_cenario') }} ·
+          **Estação:** {{ 'online' if is_state('binary_sensor.fazenda_estacao_online', 'on') else 'OFFLINE' }}
+
+      - type: horizontal-stack
+        cards:
+          - type: gauge
+            entity: sensor.fazenda_temperatura
+            name: Temperatura
+            unit: "°C"
+            min: 0
+            max: 50
+            needle: true
+            severity:
+              green: 0
+              yellow: 28
+              red: 32
+          - type: gauge
+            entity: sensor.fazenda_umidade
+            name: Umidade do ar
+            unit: "%"
+            min: 0
+            max: 100
+            needle: true
+            severity:
+              green: 45
+              yellow: 30
+              red: 0
+          - type: gauge
+            entity: sensor.fazenda_umidade_solo
+            name: Umidade do solo
+            unit: "%"
+            min: 0
+            max: 100
+            needle: true
+            severity:
+              green: 40
+              yellow: 30
+              red: 0
+
+      - type: glance
+        title: Atuadores
+        entities:
+          - entity: switch.fazenda_exaustor
+            name: Exaustor
+            icon: mdi:fan
+          - entity: switch.fazenda_irrigacao
+            name: Irrigação
+            icon: mdi:water-pump
+          - entity: switch.fazenda_iluminacao
+            name: Iluminação
+            icon: mdi:ceiling-light
+        state_color: true
+
+      - type: history-graph
+        title: Últimas 6 horas
+        hours_to_show: 6
+        entities:
+          - entity: sensor.fazenda_temperatura
+            name: Temperatura (°C)
+          - entity: sensor.fazenda_umidade
+            name: Umidade (%)
+          - entity: sensor.fazenda_umidade_solo
+            name: Solo (%)
+
+      - type: markdown
+        content: >-
+          ### 🧊 Gêmeo digital 3D
+
+          [Abrir a fazenda em 3D](http://localhost:5173) — a cena lê o **mesmo broker MQTT**
+          e reage em tempo real às leituras de solo, calor e aos atuadores.
+
+      - type: entities
+        title: Estação
+        entities:
+          - entity: binary_sensor.fazenda_estacao_online
+            name: Conectividade
+          - entity: sensor.fazenda_luminosidade
+            name: Luminosidade
+          - entity: sensor.fazenda_cenario
+            name: Cenário de simulação
+
+  # -------------------------------------------------------------------------
+  - title: Controle
+    path: controle
+    icon: mdi:tune-variant
+    theme: fazenda
+    cards:
+      - type: entities
+        title: Comandos diretos (sem LLM)
+        state_color: true
+        entities:
+          - entity: switch.fazenda_exaustor
+            name: Exaustor da estufa
+            icon: mdi:fan
+          - entity: switch.fazenda_irrigacao
+            name: Bomba de irrigação
+            icon: mdi:water-pump
+          - entity: switch.fazenda_iluminacao
+            name: Iluminação de cultivo
+            icon: mdi:ceiling-light
+          - entity: select.fazenda_cenario
+            name: Cenário de simulação
+
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - type: button
+            name: Regar 5 min
+            icon: mdi:watering-can
+            tap_action:
+              action: call-service
+              service: script.rotina_regar_5min
+          - type: button
+            name: Ventilar 10 min
+            icon: mdi:fan-clock
+            tap_action:
+              action: call-service
+              service: script.rotina_ventilar_10min
+          - type: button
+            name: Desligar tudo
+            icon: mdi:power-off
+            tap_action:
+              action: call-service
+              service: script.desligar_tudo
+          - type: button
+            name: Forçar onda de calor
+            icon: mdi:weather-sunny-alert
+            tap_action:
+              action: call-service
+              service: select.select_option
+              target:
+                entity_id: select.fazenda_cenario
+              data:
+                option: onda_calor
+
+      - type: markdown
+        content: >-
+          ### ⚠️ Limites de segurança
+
+          Irrigação tem **teto de 15 min** e o simulador desliga sozinho ao atingir o limite.
+          Comandos sensíveis vindos do WhatsApp exigem confirmação (`SIM`).
+          Falhas do agente não afetam estas automações.

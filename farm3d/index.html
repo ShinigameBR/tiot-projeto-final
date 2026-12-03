@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fazenda Inteligente — Gêmeo Digital 3D</title>
+    <style>
+      :root {
+        --verde: #7cb342;
+        --verde-escuro: #1b3b22;
+        --alerta: #ef6c00;
+        --erro: #c62828;
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #0d1510;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        color: #eaf4e8;
+      }
+
+      #app { position: fixed; inset: 0; }
+      canvas { display: block; }
+
+      /* ------------------------------ painel ------------------------------ */
+      .hud {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        display: grid;
+        grid-template-columns: 280px 1fr 280px;
+        grid-template-rows: auto 1fr auto;
+        gap: 16px;
+        padding: 18px;
+      }
+
+      .cartao {
+        pointer-events: auto;
+        background: rgba(13, 24, 16, 0.78);
+        border: 1px solid rgba(124, 179, 66, 0.28);
+        border-radius: 14px;
+        padding: 14px 16px;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      }
+
+      .titulo {
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #9ccc65;
+        margin: 0 0 10px;
+        font-weight: 600;
+      }
+
+      .marca { grid-column: 1 / span 2; }
+      .marca h1 {
+        margin: 0;
+        font-size: 19px;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+      .marca p {
+        margin: 4px 0 0;
+        font-size: 12px;
+        color: #a8bda6;
+      }
+
+      .leituras { grid-column: 1; grid-row: 2; align-self: start; }
+
+      .leitura {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        padding: 7px 0;
+        border-bottom: 1px solid rgba(124, 179, 66, 0.12);
+        font-size: 13px;
+      }
+      .leitura:last-child { border-bottom: none; }
+      .leitura .valor {
+        font-variant-numeric: tabular-nums;
+        font-weight: 650;
+        font-size: 17px;
+      }
+      .leitura .unidade { font-size: 11px; color: #8ba389; margin-left: 2px; }
+      .leitura .valor.alerta { color: #ffb74d; }
+      .leitura .valor.critico { color: #ef5350; }
+
+      .barra {
+        height: 5px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+        margin-top: 7px;
+      }
+      .barra > i {
+        display: block;
+        height: 100%;
+        background: linear-gradient(90deg, #ef6c00, #7cb342);
+        transition: width 0.6s ease;
+      }
+
+      .controles { grid-column: 3; grid-row: 2; align-self: start; }
+
+      .botoes { display: flex; flex-wrap: wrap; gap: 7px; }
+      button {
+        flex: 1 1 auto;
+        min-width: 78px;
+        cursor: pointer;
+        border-radius: 9px;
+        border: 1px solid rgba(124, 179, 66, 0.35);
+        background: rgba(124, 179, 66, 0.1);
+        color: #eaf4e8;
+        font-size: 12px;
+        padding: 9px 10px;
+        transition: background 0.15s ease, border-color 0.15s ease;
+        font-family: inherit;
+      }
+      button:hover { background: rgba(124, 179, 66, 0.24); border-color: #7cb342; }
+      button.ativo {
+        background: #7cb342;
+        border-color: #9ccc65;
+        color: #0d1510;
+        font-weight: 650;
+      }
+      button.perigo { border-color: rgba(239, 83, 80, 0.5); color: #ff8a80; }
+      button.perigo.ativo { background: #c62828; color: #fff; border-color: #ef5350; }
+
+      .rodape {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 12px;
+        color: #9db39b;
+        pointer-events: none;
+      }
+
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        pointer-events: auto;
+        background: rgba(13, 24, 16, 0.78);
+        border: 1px solid rgba(124, 179, 66, 0.28);
+        border-radius: 999px;
+        padding: 7px 14px;
+      }
+      .ponto {
+        width: 8px; height: 8px; border-radius: 50%;
+        background: #ef5350;
+        box-shadow: 0 0 8px currentColor;
+      }
+      .ponto.online { background: #8bc34a; }
+      .ponto.instavel { background: #ffb74d; }
+
+      .dica { text-align: right; }
+
+      @media (max-width: 900px) {
+        .hud { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr auto; }
+        .leituras, .controles, .marca { grid-column: 1; }
+        .leituras { grid-row: 2; }
+        .controles { grid-row: 3; align-self: end; }
+        .dica { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div class="hud">
+      <div class="marca cartao">
+        <h1>🌱 Fazenda Inteligente</h1>
+        <p>Gêmeo digital da estufa · dados ao vivo via MQTT</p>
+      </div>
+
+      <div class="leituras cartao">
+        <p class="titulo">Sensores</p>
+        <div class="leitura">
+          <span>Temperatura</span>
+          <span><span class="valor" id="temperatura">--</span><span class="unidade">°C</span></span>
+        </div>
+        <div class="barra"><i id="barra-temperatura" style="width: 0%"></i></div>
+
+        <div class="leitura">
+          <span>Umidade do ar</span>
+          <span><span class="valor" id="umidade">--</span><span class="unidade">%</span></span>
+        </div>
+        <div class="barra"><i id="barra-umidade" style="width: 0%"></i></div>
+
+        <div class="leitura">
+          <span>Umidade do solo</span>
+          <span><span class="valor" id="umidade-solo">--</span><span class="unidade">%</span></span>
+        </div>
+        <div class="barra"><i id="barra-solo" style="width: 0%"></i></div>
+
+        <div class="leitura">
+          <span>Luminosidade</span>
+          <span><span class="valor" id="luminosidade">--</span><span class="unidade">lx</span></span>
+        </div>
+      </div>
+
+      <div class="controles cartao">
+        <p class="titulo">Atuadores</p>
+        <div class="botoes" id="atuadores">
+          <button data-atuador="exaustor">Exaustor</button>
+          <button data-atuador="irrigacao">Irrigação</button>
+          <button data-atuador="iluminacao">Luz</button>
+        </div>
+
+        <p class="titulo" style="margin-top: 16px">Cenário de simulação</p>
+        <div class="botoes" id="cenarios">
+          <button data-cenario="normal">Normal</button>
+          <button data-cenario="onda_calor">Onda de calor</button>
+          <button data-cenario="seca">Seca</button>
+          <button data-cenario="falha_sensor" class="perigo">Falha</button>
+        </div>
+      </div>
+
+      <div class="rodape">
+        <span class="status">
+          <span class="ponto" id="ponto-broker"></span>
+          <span id="texto-broker">conectando ao broker…</span>
+        </span>
+        <span class="dica">arraste para girar · scroll para aproximar</span>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
