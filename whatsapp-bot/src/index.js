@@ -1,11 +1,10 @@
 /**
  * Bot WhatsApp — APENAS PONTE entre WhatsApp e MQTT.
  *
- * Requisito do projeto: este processo nao decide nada.
- *   WhatsApp -> publica em  bot/entrada  -> (agente LLM decide)
- *   bot/saida -> envia no WhatsApp
+ * WhatsApp -> publica em bot/entrada -> agente decide
+ * bot/saida -> envia no WhatsApp
  *
- * Sessao salva em .wwebjs_auth/ (nunca versione esse diretorio).
+ * Sessão salva em .wwebjs_auth/ (nunca versione esse diretório).
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,12 +18,13 @@ const { Client, LocalAuth } = wweb;
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 dotenv.config({ path: path.join(RAIZ, '.env'), quiet: true });
 
-const log = (...args) => console.log(`[bot ${new Date().toLocaleTimeString('pt-BR')}]`, ...args);
+const log = (...args) =>
+  console.log(`[bot ${new Date().toLocaleTimeString('pt-BR')}]`, ...args);
 
 const TOPICO_ENTRADA = 'bot/entrada';
 const TOPICO_SAIDA = 'bot/saida';
 
-/** Aceita "5511999999999", "5511999999999@c.us" e "+55 11 99999-9999". */
+/** Converte um número ou ID @c.us para o formato esperado pelo WhatsApp. */
 function normalizarNumero(valor) {
   const soDigitos = String(valor || '').replace(/\D/g, '');
   return soDigitos ? `${soDigitos}@c.us` : null;
@@ -32,17 +32,20 @@ function normalizarNumero(valor) {
 
 const permitidos = (process.env.WHATSAPP_ALLOWED_NUMBERS || '')
   .split(',')
-  .map((n) => normalizarNumero(n))
+  .map((numero) => normalizarNumero(numero))
   .filter(Boolean);
 
 // ---------------------------------------------------------------------------
 // MQTT
 // ---------------------------------------------------------------------------
-const mqttClient = mqtt.connect(process.env.MQTT_URL || 'mqtt://localhost:1883', {
-  username: process.env.MQTT_USER || 'fazenda',
-  password: process.env.MQTT_PASS || '',
-  clientId: `fazenda-bot-${process.pid}`,
-});
+const mqttClient = mqtt.connect(
+  process.env.MQTT_URL || 'mqtt://localhost:1883',
+  {
+    username: process.env.MQTT_USER || 'fazenda',
+    password: process.env.MQTT_PASS || '',
+    clientId: `fazenda-bot-${process.pid}`,
+  },
+);
 
 mqttClient.on('connect', () => {
   log('conectado ao broker');
@@ -69,10 +72,12 @@ client.on('qr', (qr) => {
 
 client.on('authenticated', () => log('sessao autenticada'));
 client.on('auth_failure', (msg) => log('FALHA DE AUTENTICACAO:', msg));
+
 client.on('ready', () => {
   log('pronto para enviar e receber mensagens');
   mqttClient.publish('fazenda/sistema/bot_status', 'ONLINE', { retain: true });
 });
+
 client.on('disconnected', (motivo) => {
   log('desconectado do WhatsApp:', motivo);
   mqttClient.publish('fazenda/sistema/bot_status', 'OFFLINE', { retain: true });
@@ -80,30 +85,84 @@ client.on('disconnected', (motivo) => {
 
 // WhatsApp -> MQTT
 client.on('message', async (mensagem) => {
-  if (mensagem.fromMe) return;
-  if (mensagem.from === 'status@broadcast') return;
+  try {
+    if (mensagem.fromMe) return;
+    if (!mensagem.from || mensagem.from === 'status@broadcast') return;
 
-  const texto = (mensagem.body || '').trim();
-  if (!texto) return;
+    // Este bot atende conversas individuais, não grupos.
+    if (mensagem.from.endsWith('@g.us')) return;
 
-  // Camada 1 de seguranca (a camada 2 esta no agente): nem publica numero desconhecido.
-  if (permitidos.length > 0 && !permitidos.includes(mensagem.from)) {
-    log(`mensagem IGNORADA de numero nao autorizado: ${mensagem.from}`);
-    return;
+    const texto = String(mensagem.body || '').trim();
+    if (!texto) return;
+
+    let remetente = mensagem.from;
+
+    // O WhatsApp pode entregar um ID LID em vez do telefone.
+    if (remetente.endsWith('@lid')) {
+      if (typeof client.getContactLidAndPhone !== 'function') {
+        log(
+          'não foi possível resolver o LID: atualize whatsapp-web.js para uma versão que tenha getContactLidAndPhone',
+        );
+        return;
+      }
+
+      try {
+        const correspondencias =
+          await client.getContactLidAndPhone([remetente]);
+
+        const correspondencia =
+          correspondencias?.find((item) => item.lid === remetente) ||
+          correspondencias?.[0];
+
+        remetente = correspondencia?.pn || '';
+
+        log(
+          `resolução do LID: telefone encontrado=${remetente.endsWith('@c.us')}`,
+        );
+      } catch (erro) {
+        log('falha ao resolver LID:', erro?.message || erro);
+        return;
+      }
+    }
+
+    // Só aceita números de telefone resolvidos no formato @c.us.
+    if (!remetente.endsWith('@c.us')) {
+      log('mensagem ignorada: não foi possível identificar o telefone');
+      return;
+    }
+
+    // Lista vazia também bloqueia: autorização é sempre obrigatória.
+    if (!permitidos.includes(remetente)) {
+      log(`mensagem ignorada: número não autorizado (${remetente})`);
+      return;
+    }
+
+    const contato = await mensagem.getContact().catch(() => null);
+
+    const evento = {
+      from: remetente,
+      number: remetente.replace('@c.us', ''),
+      body: texto,
+      name: contato?.pushname || contato?.name || null,
+      timestamp: mensagem.timestamp,
+    };
+
+    mqttClient.publish(
+      TOPICO_ENTRADA,
+      JSON.stringify(evento),
+      { qos: 1 },
+      (erro) => {
+        if (erro) {
+          log('falha ao publicar mensagem no MQTT:', erro.message);
+          return;
+        }
+
+        log(`entrada de ${evento.number}: ${texto.slice(0, 80)}`);
+      },
+    );
+  } catch (erro) {
+    log('erro ao processar mensagem recebida:', erro?.message || erro);
   }
-
-  const contato = await mensagem.getContact().catch(() => null);
-
-  const evento = {
-    from: mensagem.from,
-    number: mensagem.from.replace('@c.us', ''),
-    body: texto,
-    name: contato?.pushname || contato?.name || null,
-    timestamp: mensagem.timestamp,
-  };
-
-  mqttClient.publish(TOPICO_ENTRADA, JSON.stringify(evento), { qos: 1 });
-  log(`entrada de ${evento.number}: ${texto.slice(0, 80)}`);
 });
 
 // MQTT -> WhatsApp
