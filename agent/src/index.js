@@ -1,8 +1,9 @@
 import mqtt from 'mqtt';
 import { config } from './config.js';
-import { DISPOSITIVOS, SENSORES } from './catalogo.js';
+import { DISPOSITIVOS, SENSORES, resolverDispositivo } from './catalogo.js';
 import { criarEstado } from './estado.js';
 import { criarAuditoria } from './auditoria.js';
+import { criarAgendamentos } from './agendamentos.js';
 import { criarSeguranca } from './seguranca.js';
 import { criarRegras } from './regras.js';
 import { criarControleAtuadores, criarExecutor, DEFINICOES } from './ferramentas.js';
@@ -14,12 +15,15 @@ const log = (...args) => console.log(`[agente ${new Date().toLocaleTimeString('p
 const AJUDA = [
   '*Comandos diretos (funcionam sem o LLM):*',
   '/status - leituras atuais e estado dos atuadores',
-  '/regar [min] - liga a irrigacao (max 5 min por aqui)',
+  '/regar [min] - solicita irrigacao; exige SIM por texto (max 5 min por aqui)',
   '/ventilar [min] - liga o exaustor',
   '/luz on|off - iluminacao de cultivo',
+  '/atuador <chave> on|off [min] - controla; atuadores sensiveis pedem SIM por texto',
   '/desligar - desliga todos os atuadores',
   '/alertas - lista seus alertas personalizados',
   '/cancelar_alerta <id>',
+  '/agendamentos - lista suas regras automaticas',
+  '/cancelar_agendamento <id>',
   '/cenario normal|onda_calor|seca|falha_sensor - muda o cenario simulado',
   '',
   'Ou fale naturalmente: "ta quente ai?", "me avisa quando o solo ficar abaixo de 30%".',
@@ -66,6 +70,22 @@ const regras = criarRegras({
   log,
 });
 
+const agendamentos = criarAgendamentos({
+  arquivo: config.arquivoAgendamentos,
+  irrigacaoMaxMin: config.seguranca.irrigacaoMaxMin,
+  executarAcao: async (regra) => {
+    const dispositivo = DISPOSITIVOS[regra.dispositivo];
+    if (!dispositivo) throw new Error(`Dispositivo removido do catalogo: ${regra.dispositivo}`);
+    if (regra.acao === 'desligar') {
+      atuadores.desligar(dispositivo);
+      return { duracao: null };
+    }
+    return atuadores.ligar(dispositivo, regra.duracaoMin);
+  },
+  notificar: ({ to, body }) => responder(to, body),
+  log,
+});
+
 const promptSistema = montarPromptSistema({ irrigacaoMaxMin: config.seguranca.irrigacaoMaxMin });
 
 const SENSOR_POR_TOPICO = new Map(
@@ -87,12 +107,16 @@ function estadoAtuador(chave) {
 
 function formatarStatus() {
   return [
-    '*Status da estufa*',
+    '*Status da fazenda*',
     `Temperatura: ${leitura(SENSORES.temperatura.topico)} C`,
     `Umidade do ar: ${leitura(SENSORES.umidade.topico)}%`,
     `Umidade do solo: ${leitura(SENSORES.umidade_solo.topico)}%`,
     `Luminosidade: ${leitura(SENSORES.luminosidade.topico)} lx`,
+    `Rebanho: ${leitura(SENSORES.bovinos_total.topico)} bovinos, ${leitura(SENSORES.bezerros.topico)} bezerros; vacinas pendentes: ${leitura(SENSORES.vacinas_pendentes.topico)}`,
+    `Lago: O2 ${leitura(SENSORES.oxigenio_dissolvido.topico)} mg/L; pH ${leitura(SENSORES.ph_agua.topico)}; amonia ${leitura(SENSORES.amonia.topico)} mg/L`,
+    `Energia: consumo ${leitura(SENSORES.consumo_potencia.topico)} W; solar ${leitura(SENSORES.geracao_solar.topico)} W; bateria ${leitura(SENSORES.bateria_percentual.topico)}%`,
     `Exaustor: ${estadoAtuador('exaustor')} | Irrigacao: ${estadoAtuador('irrigacao')} | Luz: ${estadoAtuador('iluminacao')}`,
+    `Lago: aerador ${estadoAtuador('aerador_lago')} | alimentador ${estadoAtuador('alimentador_peixes')} | bomba ${estadoAtuador('bomba_lago')} | inversor ${estadoAtuador('inversor_solar')}`,
     `Cenario simulado: ${leitura('fazenda/sistema/cenario')}`,
   ].join('\n');
 }
@@ -118,9 +142,15 @@ async function tratarComandoDireto(texto, numero) {
       return formatarStatus();
 
     case 'regar': {
-      const duracao = Math.min(minutos || 5, config.seguranca.irrigacaoMaxMin);
-      atuadores.ligar(DISPOSITIVOS.irrigacao, duracao);
-      return `Irrigacao ligada por ${duracao} min (comando direto). Desliga sozinha no fim.`;
+      const solicitada = partes[0] === undefined ? 5 : Number(partes[0]);
+      if (!Number.isFinite(solicitada) || solicitada < 1) return 'Informe uma duracao valida em minutos (minimo 1).';
+      const duracao = Math.min(Math.round(solicitada), 5, config.seguranca.irrigacaoMaxMin);
+      const resumo = `ligar a ${DISPOSITIVOS.irrigacao.rotulo} por ${duracao} minuto(s)`;
+      seguranca.registrarPendente(numero, {
+        resumo,
+        executar: () => atuadores.ligar(DISPOSITIVOS.irrigacao, duracao),
+      });
+      return `Confirma ${resumo}? Responda SIM ou NAO em ate ${seguranca.ttlMinutos} min.`;
     }
 
     case 'ventilar': {
@@ -134,6 +164,39 @@ async function tratarComandoDireto(texto, numero) {
       if (desligar) atuadores.desligar(DISPOSITIVOS.iluminacao);
       else atuadores.ligar(DISPOSITIVOS.iluminacao);
       return `Iluminacao ${desligar ? 'desligada' : 'ligada'} (comando direto).`;
+    }
+
+    case 'atuador': {
+      const dispositivo = resolverDispositivo(partes[0]);
+      const acao = String(partes[1] || '').toLowerCase();
+      if (!dispositivo) return `Atuador desconhecido. Chaves: ${Object.keys(DISPOSITIVOS).join(', ')}.`;
+      if (!['on', 'off', 'ligar', 'desligar'].includes(acao)) return 'Use /atuador <chave> on|off [min].';
+      const ligar = ['on', 'ligar'].includes(acao);
+      const duracaoSolicitada = partes[2] === undefined ? null : Number(partes[2]);
+      if (duracaoSolicitada !== null && (!Number.isFinite(duracaoSolicitada) || duracaoSolicitada < 1)) {
+        return 'A duracao deve ser um numero de minutos maior que zero.';
+      }
+      if (ligar && dispositivo.sensivel && duracaoSolicitada === null) {
+        const limite = dispositivo.limiteDuracaoMin ?? config.seguranca.irrigacaoMaxMin;
+        return `Informe a duracao de 1 a ${limite} minutos para ${dispositivo.rotulo}.`;
+      }
+      if (!ligar) {
+        atuadores.desligar(dispositivo);
+        return `${dispositivo.rotulo} desligado.`;
+      }
+      const duracao = dispositivo.sensivel
+        ? Math.min(Math.round(duracaoSolicitada), dispositivo.limiteDuracaoMin ?? config.seguranca.irrigacaoMaxMin)
+        : duracaoSolicitada;
+      if (dispositivo.sensivel) {
+        const resumo = `ligar a ${dispositivo.rotulo} por ${duracao} minuto(s)`;
+        seguranca.registrarPendente(numero, {
+          resumo,
+          executar: () => atuadores.ligar(dispositivo, duracao),
+        });
+        return `Confirma ${resumo}? Responda SIM ou NAO em ate ${seguranca.ttlMinutos} min.`;
+      }
+      const resultado = atuadores.ligar(dispositivo, duracao);
+      return `${dispositivo.rotulo} ligado${resultado.duracao ? ` por ${resultado.duracao} min` : ''}.`;
     }
 
     case 'desligar':
@@ -153,6 +216,21 @@ async function tratarComandoDireto(texto, numero) {
     case 'cancelar_alerta': {
       const removido = regras.remover(argumentos);
       return removido ? `Alerta ${argumentos} removido.` : `Nao encontrei o alerta "${argumentos}".`;
+    }
+
+    case 'agendamentos': {
+      const lista = agendamentos.listar(numero);
+      if (!lista.length) return 'Voce nao tem agendamentos ativos.';
+      return ['*Agendamentos:*', ...lista.map((r) => {
+        const quando = r.condicoes.map((c) => `${c.rotulo} ${c.condicao} ${c.valor}${c.unidade}`).join(r.operador === 'todas' ? ' e ' : ' ou ');
+        const tempo = r.duracaoMin ? ` por ${r.duracaoMin} min` : '';
+        return `${r.id}: quando ${quando}, ${r.acao} ${r.dispositivoRotulo}${tempo}`;
+      })].join('\n');
+    }
+
+    case 'cancelar_agendamento': {
+      const removido = agendamentos.remover(argumentos.trim(), numero);
+      return removido ? `Agendamento ${argumentos.trim()} removido.` : `Nao encontrei o agendamento "${argumentos.trim()}".`;
     }
 
     case 'cenario': {
@@ -175,6 +253,10 @@ async function tratarComandoDireto(texto, numero) {
 async function tratarMensagem(evento) {
   const numero = apenasDigitos(evento.from);
   const texto = String(evento.body ?? '').trim();
+  const origem = evento.origin === 'whatsapp_voice' ? 'whatsapp_voice' : 'whatsapp_text';
+  const textoParaAgente = origem === 'whatsapp_voice'
+    ? `Transcricao de audio de voz (pode conter erros): ${texto}`
+    : texto;
   const nome = evento.name || null;
 
   if (!texto) return;
@@ -185,6 +267,7 @@ async function tratarMensagem(evento) {
     await auditoria.registrar({
       numero,
       nome,
+      origem,
       mensagem: texto,
       tipo: 'ignorado',
       motivo: 'numero_nao_autorizado',
@@ -196,7 +279,7 @@ async function tratarMensagem(evento) {
   const limite = seguranca.verificarRateLimit(numero);
   if (!limite.permitido) {
     responder(numero, 'Muitas mensagens em pouco tempo. Aguarde um minuto, por favor.');
-    await auditoria.registrar({ numero, nome, mensagem: texto, tipo: 'bloqueado', motivo: 'rate_limit' });
+    await auditoria.registrar({ numero, nome, origem, mensagem: texto, tipo: 'bloqueado', motivo: 'rate_limit' });
     return;
   }
 
@@ -206,6 +289,10 @@ async function tratarMensagem(evento) {
     seguranca.limparPendente(numero);
     responder(numero, `A confirmacao de "${pendente.resumo}" expirou. Se ainda quiser, peca de novo.`);
   } else if (pendente) {
+    if (origem === 'whatsapp_voice') {
+      responder(numero, 'Para confirmar ou cancelar uma acao sensivel, envie SIM ou NAO por texto.');
+      return;
+    }
     const intencao = seguranca.classificarResposta(texto);
 
     if (intencao === 'sim') {
@@ -216,6 +303,7 @@ async function tratarMensagem(evento) {
       await auditoria.registrar({
         numero,
         nome,
+        origem,
         mensagem: texto,
         tipo: 'confirmacao',
         acao: pendente.resumo,
@@ -230,6 +318,7 @@ async function tratarMensagem(evento) {
       await auditoria.registrar({
         numero,
         nome,
+        origem,
         mensagem: texto,
         tipo: 'confirmacao',
         acao: pendente.resumo,
@@ -241,12 +330,18 @@ async function tratarMensagem(evento) {
   }
 
   // 4. Comandos diretos (fallback)
+  if (origem === 'whatsapp_voice' && texto.startsWith('/')) {
+    responder(numero, 'Comandos iniciados por / devem ser enviados por texto. Diga o pedido naturalmente para eu interpretar sua voz.');
+    await auditoria.registrar({ numero, nome, origem, mensagem: texto, tipo: 'comando_voz_recusado', motivo: 'comando_direto_requer_texto' });
+    return;
+  }
   const respostaDireta = await tratarComandoDireto(texto, numero);
   if (respostaDireta !== null) {
     responder(numero, respostaDireta);
     await auditoria.registrar({
       numero,
       nome,
+      origem,
       mensagem: texto,
       tipo: 'comando_direto',
       resposta: respostaDireta.slice(0, 200),
@@ -256,13 +351,14 @@ async function tratarMensagem(evento) {
 
   // 5. Agente LLM
   const historico = memorias.get(numero) || [];
-  const mensagens = [...historico, { role: 'user', content: texto }];
+  const mensagens = [...historico, { role: 'user', content: textoParaAgente }];
 
   const executarFerramenta = criarExecutor({
     estado,
     regras,
     seguranca,
     atuadores,
+    agendamentos,
     numero,
     nomeUsuario: nome,
     ha: config.ha,
@@ -290,6 +386,7 @@ async function tratarMensagem(evento) {
     await auditoria.registrar({
       numero,
       nome,
+      origem,
       mensagem: texto,
       tipo: 'agente_llm',
       modelo: config.llm.modelo,
@@ -301,11 +398,12 @@ async function tratarMensagem(evento) {
     const aviso =
       'Estou com dificuldade para falar com o modelo de IA agora.\n' +
       'As automacoes da estufa continuam funcionando e voce pode usar os comandos diretos:\n' +
-      '/status, /regar, /ventilar, /luz on|off, /desligar';
+      '/status, /regar, /ventilar, /luz on|off, /atuador <chave> on|off [min], /desligar';
     responder(numero, aviso);
     await auditoria.registrar({
       numero,
       nome,
+      origem,
       mensagem: texto,
       tipo: 'fallback',
       motivo: erro.message,
@@ -338,7 +436,10 @@ client.on('message', async (topico, payload) => {
     if (topico.startsWith('fazenda/')) {
       estado.registrar(topico, payload);
       const chaveSensor = SENSOR_POR_TOPICO.get(topico);
-      if (chaveSensor) await regras.avaliar(chaveSensor, Number(payload.toString()));
+      if (chaveSensor) {
+        await regras.avaliar(chaveSensor, Number(payload.toString()));
+        await agendamentos.avaliar(estado);
+      }
     }
   } catch (erro) {
     log('erro ao processar mensagem:', erro.message);
@@ -351,5 +452,5 @@ process.on('SIGINT', () => {
   client.end(true, () => process.exit(0));
 });
 
-await regras.carregar();
+await Promise.all([regras.carregar(), agendamentos.carregar()]);
 log('agente iniciado');
