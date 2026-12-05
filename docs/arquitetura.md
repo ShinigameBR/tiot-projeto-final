@@ -112,7 +112,7 @@ elimina por construção a classe de falha “LLM publica em tópico arbitrário
 |---|---|---|
 | **Números autorizados** | `WHATSAPP_ALLOWED_NUMBERS`, validado no bot **e** no agente | defesa em profundidade: um número desconhecido não chega ao modelo |
 | **Allowlist de ações** | catálogo fixo em `agent/src/catalogo.js` | impede injeção de tópico e limita o raio de ação do modelo |
-| **Confirmação** | ação sensível retorna `aguardando_confirmacao`; `SIM` executa, validade de 5 min | irrigação errada custa água e encharca o solo |
+| **Confirmação** | ligações sensíveis pelo agente ou comandos `/regar` e `/atuador` pedem `SIM` por texto; validade de 5 min | reduz acionamentos acidentais e ambiguidade de transcrição |
 | **Limite de tempo** | agente agenda desligamento; simulador aplica teto de 15 min independentemente | o limite não depende do acerto do modelo nem do processo do agente |
 | **Rate limit** | janela deslizante de 60 s por número | evita loop de custo na API e spam |
 | **Log de auditoria** | JSONL com número, texto, tools e resposta | rastreabilidade exigida no enunciado |
@@ -122,9 +122,11 @@ elimina por construção a classe de falha “LLM publica em tópico arbitrário
 **Escolha de projeto — lista vazia bloqueia tudo.** Se `WHATSAPP_ALLOWED_NUMBERS` não estiver
 configurada, o agente recusa todas as mensagens. Preferimos indisponibilidade a exposição.
 
-**Confirmação só no caminho do LLM.** Comandos diretos (`/regar 5`) não pedem confirmação,
-porque são explícitos e têm duração limitada a 5 minutos. A confirmação existe para cobrir
-o risco específico do modelo **interpretar errado** uma frase ambígua.
+Ligações de irrigação, aerador, alimentador e bomba do lago sempre exigem confirmação textual
+quando iniciadas pelo agente. Os comandos diretos `/regar` e `/atuador` também pedem `SIM` por
+texto. A entrada de voz do WhatsApp nunca pode confirmar uma ação sensível. O simulador mantém
+um limite de duração próprio (irrigação: 15 min por padrão, ajustável entre 1 e 60) e repetir
+`ON` não reinicia esse temporizador.
 
 ---
 
@@ -165,3 +167,101 @@ Ambos reaproveitam a infraestrutura existente — nenhum serviço extra foi nece
 - **whatsapp-web.js não é oficial.** Para produção, usar a API oficial do WhatsApp Business.
 - **Assistente sem visão.** Fotos de pragas/folhas não são interpretadas; seria o próximo
   passo natural do “agrônomo digital”.
+
+---
+
+## 9. Domínios de telemetria
+
+O simulador mantém o contrato MQTT antigo da estufa e acrescenta três famílias de tópicos:
+
+| Domínio | Exemplos | Natureza do dado |
+|---|---|---|
+| Rebanho | `fazenda/rebanho/bovinos_total`, `bezerros`, `vacinas_pendentes`, `vida_util_media_anos` | Agregados sintéticos para a demonstração |
+| Lago | `fazenda/lago/oxigenio_dissolvido`, `ph`, `amonia`, `turbidez`, `nivel_agua` | Medidas sintéticas de sondas multiparâmetros |
+| Energia | `fazenda/energia/consumo_potencia`, `geracao_solar`, `bateria_percentual` | Medidas sintéticas de medidor/inversor |
+
+Todos os sensores são anunciados por MQTT Discovery e usam unidades explícitas. O catálogo
+`sensor-sim/src/entidades.js` centraliza chaves, tópicos, unidades e limites dos controles.
+O catálogo do agente mantém os mesmos tópicos em `agent/src/catalogo.js`, onde nomes de
+atuadores e sensores são convertidos para tópicos permitidos.
+
+O rebanho publica totais e estimativas. O projeto ainda não guarda registros individuais de
+animais, histórico clínico, lote de vacina ou genealogia. Esses dados exigem um serviço de
+cadastro e persistência, com controle de acesso e retenção definidos.
+
+---
+
+## 10. Ajustes do simulador e visualização
+
+O painel 3D mostra rebanho, lago e painéis solares. A seção **Ajustar sensores do simulador**
+publica um objeto JSON em `fazenda/simulador/ajustes/set`. O simulador aceita apenas chaves
+presentes em `FAIXAS_AJUSTE`, limita cada valor à faixa definida e confirma os valores ativos
+em `fazenda/simulador/ajustes/state`. O comando `{"limpar":true}` retira as substituições e
+retoma os valores calculados pelo motor.
+
+O Home Assistant, o agente e o painel recebem as leituras pelos tópicos MQTT normais. Assim,
+os ajustes ativam os mesmos alertas e agendamentos acionados pela simulação contínua. O
+processo do simulador mantém os limites máximos de duração dos atuadores mesmo quando o
+comando vem do HA, do agente ou do navegador.
+
+---
+
+## 11. Agendamentos por condição
+
+`agent/src/agendamentos.js` persiste regras em `agent/data/agendamentos.json`. Cada regra
+tem um dono (número autorizado), entre uma e oito condições, um operador de grupo (`todas`
+ou `qualquer`), um atuador permitido, a ação e, para ações sensíveis, uma duração limitada.
+
+O ciclo é por transição: ao cruzar de falso para verdadeiro, executa uma vez e notifica o
+responsável em `bot/saida`; quando a condição volta a falso, a regra rearma. Leituras ausentes
+ou com mais de 90 segundos não acionam regras. No primeiro conjunto completo após a partida
+do agente, o estado atual só forma a linha de base, evitando execução inesperada após reinício.
+
+Comandos disponíveis no WhatsApp:
+
+- “Quando o oxigênio cair abaixo de 5 e a amônia passar de 0,5, ligue o aerador por 10 minutos.”
+- `/agendamentos`
+- `/cancelar_agendamento <id>`
+
+Para ações sensíveis, a duração é obrigatória e o simulador impõe um teto independente: irrigação
+usa `IRRIGACAO_MAX_MIN`, aerador até 30 minutos, alimentador até 1 minuto e bomba do lago até
+10 minutos. Os números de demonstração devem ser revisados para a espécie e o equipamento reais.
+
+---
+
+## 12. Reconhecimento de voz
+
+O painel 3D usa `SpeechRecognition` ou `webkitSpeechRecognition` quando disponíveis no
+navegador. A transcrição aparece antes da execução. O parser local aceita somente consultas
+do catálogo, cenários conhecidos e comandos de atuadores permitidos. Ações sensíveis pedem
+confirmação no navegador. O resultado é publicado em `fazenda/sistema/voz`; o Home Assistant
+envia uma notificação ao número fixo de alertas.
+
+O fluxo não encaminha a transcrição como se fosse uma mensagem autenticada do WhatsApp. O
+reconhecimento depende do suporte do navegador e de acesso ao microfone; o sistema continua
+operável por botões e comandos WhatsApp quando a API de fala não está disponível.
+
+Mensagens de voz individuais do WhatsApp podem usar o endpoint `/audio/transcriptions` do
+provedor configurado, com `WHATSAPP_AUDIO_MODEL`. O bot valida a allowlist antes de baixar e
+encaminhar o áudio, limita o tamanho local a 20 MB e não grava o arquivo. A transcrição é marcada
+como entrada de voz, e comandos sensíveis exigem `SIM` ou `NAO` enviado por texto. Desative com
+`WHATSAPP_AUDIO_TRANSCRIPTION_ENABLED=false` quando o provedor não oferecer transcrição ou o
+envio externo não for desejado.
+
+---
+
+## 13. Preparação e operação
+
+`scripts/iniciar-fazenda.ps1` e `scripts/iniciar-fazenda.sh` preparam dependências, sobem
+Mosquitto/Home Assistant e iniciam os serviços Node. Os scripts de parada encerram os processos
+e os containers. Segredos e arquivos locais do Home Assistant, sessão WhatsApp e dados do
+agente ficam fora do pacote do projeto.
+
+Para uma implantação externa, planeje usuários MQTT distintos por componente, ACLs de tópico,
+TLS, autenticação do painel 3D e persistência transacional para agendamentos e cadastros. A
+configuração atual atende uma demonstração local com broker autenticado; ela não define ainda
+identidades MQTT segregadas nem infraestrutura de produção.
+
+No Compose, as portas de MQTT, WebSocket e Home Assistant ficam ligadas a `127.0.0.1`. Ao
+integrar hardware na rede, altere o binding de forma deliberada e configure firewall, TLS e ACLs
+antes de expor o broker.

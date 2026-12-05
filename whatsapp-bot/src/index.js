@@ -35,6 +35,66 @@ const permitidos = (process.env.WHATSAPP_ALLOWED_NUMBERS || '')
   .map((numero) => normalizarNumero(numero))
   .filter(Boolean);
 
+const AUDIO_TRANSCRIPTION_ENABLED = process.env.WHATSAPP_AUDIO_TRANSCRIPTION_ENABLED === 'true';
+const AUDIO_TRANSCRIPTION_MODEL = process.env.WHATSAPP_AUDIO_MODEL || 'whisper-large-v3-turbo';
+const AUDIO_TRANSCRIPTION_DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
+const AUDIO_TRANSCRIPTION_REQUESTED_MAX_BYTES = Number(process.env.WHATSAPP_AUDIO_MAX_BYTES);
+const AUDIO_TRANSCRIPTION_MAX_BYTES = Number.isFinite(AUDIO_TRANSCRIPTION_REQUESTED_MAX_BYTES)
+  && AUDIO_TRANSCRIPTION_REQUESTED_MAX_BYTES >= 1024
+  ? Math.min(Math.trunc(AUDIO_TRANSCRIPTION_REQUESTED_MAX_BYTES), AUDIO_TRANSCRIPTION_DEFAULT_MAX_BYTES)
+  : AUDIO_TRANSCRIPTION_DEFAULT_MAX_BYTES;
+
+async function transcreverAudio(mensagem) {
+  if (!AUDIO_TRANSCRIPTION_ENABLED) throw new Error('transcricao de audio desativada na configuracao');
+  const apiKey = process.env.LLM_API_KEY || '';
+  if (!apiKey) throw new Error('LLM_API_KEY nao configurada');
+
+  const media = await mensagem.downloadMedia();
+  if (!media?.data) throw new Error('nao foi possivel baixar o audio recebido');
+  if (media.data.length > Math.ceil(AUDIO_TRANSCRIPTION_MAX_BYTES * 4 / 3) + 8) {
+    throw new Error(`audio excede o limite local de ${Math.round(AUDIO_TRANSCRIPTION_MAX_BYTES / 1024 / 1024)} MB`);
+  }
+  const tipo = String(media.mimetype || '').split(';')[0].trim().toLowerCase();
+  const extensao = ({
+    'audio/ogg': 'ogg',
+    'audio/opus': 'ogg',
+    'audio/mp4': 'm4a',
+    'audio/mpeg': 'mp3',
+    'audio/wav': 'wav',
+    'audio/webm': 'webm',
+    'audio/flac': 'flac',
+  })[tipo];
+  if (!extensao) throw new Error(`formato de audio nao suportado: ${tipo || 'desconhecido'}`);
+
+  const bytes = Buffer.from(media.data, 'base64');
+  if (bytes.length > AUDIO_TRANSCRIPTION_MAX_BYTES) {
+    throw new Error(`audio excede o limite local de ${Math.round(AUDIO_TRANSCRIPTION_MAX_BYTES / 1024 / 1024)} MB`);
+  }
+
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type: tipo }), `mensagem.${extensao}`);
+  form.append('model', AUDIO_TRANSCRIPTION_MODEL);
+  form.append('language', 'pt');
+  form.append('response_format', 'json');
+
+  const baseUrl = (process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
+  const resposta = await fetch(`${baseUrl}/audio/transcriptions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}` },
+    body: form,
+    signal: AbortSignal.timeout(45_000),
+  });
+  if (!resposta.ok) throw new Error(`servico de transcricao respondeu HTTP ${resposta.status}`);
+  const dados = await resposta.json();
+  const transcricao = String(dados?.text || '').trim();
+  if (!transcricao) throw new Error('nenhum texto reconhecido no audio');
+  return transcricao.slice(0, 4000);
+}
+
+function publicarFalhaAudio(numero, mensagem) {
+  mqttClient.publish(TOPICO_SAIDA, JSON.stringify({ to: numero, body: mensagem }), { qos: 1 });
+}
+
 // ---------------------------------------------------------------------------
 // MQTT
 // ---------------------------------------------------------------------------
@@ -92,8 +152,9 @@ client.on('message', async (mensagem) => {
     // Este bot atende conversas individuais, não grupos.
     if (mensagem.from.endsWith('@g.us')) return;
 
-    const texto = String(mensagem.body || '').trim();
-    if (!texto) return;
+    const textoOriginal = String(mensagem.body || '').trim();
+    const mensagemDeAudio = Boolean(mensagem.hasMedia && ['audio', 'ptt'].includes(mensagem.type));
+    if (!textoOriginal && !mensagemDeAudio) return;
 
     let remetente = mensagem.from;
 
@@ -137,12 +198,28 @@ client.on('message', async (mensagem) => {
       return;
     }
 
+    let texto = textoOriginal;
+    if (!texto && mensagemDeAudio) {
+      try {
+        texto = await transcreverAudio(mensagem);
+      } catch (erro) {
+        log(`falha na transcricao de audio de ${remetente.replace('@c.us', '')}:`, erro.message);
+        publicarFalhaAudio(
+          remetente,
+          'Nao consegui transcrever esse audio. Envie uma mensagem de voz curta ou use texto; a transcricao precisa estar habilitada e configurada.',
+        );
+        return;
+      }
+    }
+    if (!texto) return;
+
     const contato = await mensagem.getContact().catch(() => null);
 
     const evento = {
       from: remetente,
       number: remetente.replace('@c.us', ''),
       body: texto,
+      origin: mensagemDeAudio ? 'whatsapp_voice' : 'whatsapp_text',
       name: contato?.pushname || contato?.name || null,
       timestamp: mensagem.timestamp,
     };
@@ -157,7 +234,9 @@ client.on('message', async (mensagem) => {
           return;
         }
 
-        log(`entrada de ${evento.number}: ${texto.slice(0, 80)}`);
+        log(mensagemDeAudio
+          ? `audio transcrito de ${evento.number} (${texto.length} caracteres)`
+          : `entrada de ${evento.number}: ${texto.slice(0, 80)}`);
       },
     );
   } catch (erro) {

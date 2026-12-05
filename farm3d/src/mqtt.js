@@ -1,65 +1,53 @@
 import mqtt from 'mqtt';
+import {
+  ATUADORES,
+  CAMPOS_AJUSTE,
+  COMANDOS,
+  TOPICOS_SISTEMA,
+  criarMapaTopicosTelemetria,
+  interpretarPayload,
+} from './domain/farm-model.js';
 
-export const TOPICOS = {
-  temperatura: 'fazenda/estufa/temperatura',
-  umidade: 'fazenda/estufa/umidade',
-  umidadeSolo: 'fazenda/canteiro1/umidade_solo',
-  luminosidade: 'fazenda/estufa/luminosidade',
-  cenario: 'fazenda/sistema/cenario',
-  online: 'fazenda/sistema/estacao_online',
-  exaustor: 'fazenda/exaustor/state',
-  irrigacao: 'fazenda/irrigacao/state',
-  iluminacao: 'fazenda/iluminacao/state',
-};
+// Compatibilidade para consumidores existentes; as definições vêm do domínio.
+export { COMANDOS };
 
-export const COMANDOS = {
-  exaustor: 'fazenda/exaustor/set',
-  irrigacao: 'fazenda/irrigacao/set',
-  iluminacao: 'fazenda/iluminacao/set',
-  cenario: 'fazenda/sistema/cenario/set',
-};
+export const TOPICOS = Object.freeze({
+  ...Object.fromEntries(CAMPOS_AJUSTE.map((campo) => [campo.stateKey, campo.topic])),
+  ...TOPICOS_SISTEMA,
+  ...Object.fromEntries(ATUADORES.map((atuador) => [atuador.key, atuador.stateTopic])),
+});
 
-/** topico -> chave do estado local */
-const MAPA = {
-  [TOPICOS.temperatura]: 'temperatura',
-  [TOPICOS.umidade]: 'umidade',
-  [TOPICOS.umidadeSolo]: 'umidadeSolo',
-  [TOPICOS.luminosidade]: 'luminosidade',
-  [TOPICOS.cenario]: 'cenario',
-  [TOPICOS.online]: 'online',
-  [TOPICOS.exaustor]: 'exaustor',
-  [TOPICOS.irrigacao]: 'irrigacao',
-  [TOPICOS.iluminacao]: 'iluminacao',
-};
+const MAPA_TOPICOS = criarMapaTopicosTelemetria();
 
-const NUMERICOS = new Set(['temperatura', 'umidade', 'umidadeSolo', 'luminosidade']);
-const BOOLEANOS = new Set(['exaustor', 'irrigacao', 'iluminacao']);
-
-function interpretar(chave, payload) {
-  const texto = payload.toString();
-  if (NUMERICOS.has(chave)) {
-    const numero = Number(texto);
-    return Number.isFinite(numero) ? numero : null;
-  }
-  if (BOOLEANOS.has(chave)) return texto === 'ON';
-  if (chave === 'online') return texto === 'ON';
-  return texto;
+function decodificarTexto(payload) {
+  if (typeof payload === 'string') return payload;
+  if (payload instanceof Uint8Array) return new TextDecoder().decode(payload);
+  return String(payload ?? '');
 }
 
-export function conectarMQTT({ onEstado, onConexao }) {
+/**
+ * Adaptador MQTT de infraestrutura. Traduz tópicos e payloads externos para
+ * eventos do domínio e mantém o contrato atual do simulador/Home Assistant.
+ */
+export function conectarMQTT({ onEstado, onConexao } = {}) {
   const url = import.meta.env.VITE_MQTT_WS_URL || 'ws://localhost:9001';
-
   const cliente = mqtt.connect(url, {
     username: import.meta.env.VITE_MQTT_USER || 'fazenda',
     password: import.meta.env.VITE_MQTT_PASS || '',
-    clientId: `fazenda-3d-${Math.random().toString(16).slice(2, 10)}`,
+    clientId: `fazenda-3d-${globalThis.crypto?.randomUUID?.() || Math.random().toString(16).slice(2, 10)}`,
     reconnectPeriod: 2500,
     connectTimeout: 8000,
   });
 
   cliente.on('connect', () => {
-    onConexao?.('online');
-    cliente.subscribe(Object.keys(MAPA), { qos: 1 });
+    cliente.subscribe([...MAPA_TOPICOS.keys()], { qos: 1 }, (erro) => {
+      if (erro) {
+        console.error('[mqtt] falha ao assinar tópicos:', erro.message);
+        onConexao?.('offline');
+        return;
+      }
+      onConexao?.('online');
+    });
   });
   cliente.on('reconnect', () => onConexao?.('reconectando'));
   cliente.on('close', () => onConexao?.('offline'));
@@ -67,20 +55,28 @@ export function conectarMQTT({ onEstado, onConexao }) {
     console.error('[mqtt]', erro.message);
     onConexao?.('offline');
   });
-
   cliente.on('message', (topico, payload) => {
-    const chave = MAPA[topico];
-    if (!chave) return;
-    const valor = interpretar(chave, payload);
-    if (valor === null) return;
-    onEstado?.({ [chave]: valor });
+    const stateKey = MAPA_TOPICOS.get(topico);
+    if (!stateKey) return;
+    const valor = interpretarPayload(stateKey, decodificarTexto(payload));
+    if (valor === undefined) {
+      console.warn(`[mqtt] payload inválido ignorado em ${topico}`);
+      return;
+    }
+    onEstado?.({ [stateKey]: valor });
   });
 
   const publicar = (topico, valor) => {
     if (!cliente.connected) return false;
-    cliente.publish(topico, String(valor), { qos: 1 });
+    cliente.publish(topico, String(valor), { qos: 1, retain: false }, (erro) => {
+      if (erro) console.error(`[mqtt] falha ao publicar em ${topico}:`, erro.message);
+    });
     return true;
   };
 
-  return { cliente, publicar };
+  return {
+    cliente,
+    publicar,
+    fechar: () => cliente.end(true),
+  };
 }

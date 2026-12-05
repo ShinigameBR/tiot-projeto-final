@@ -5,7 +5,8 @@ import {
   ATUADORES,
   BINARIO,
   CENARIOS_DISPONIVEIS,
-  DISPOSITIVO,
+  DISPOSITIVOS,
+  FAIXAS_AJUSTE,
   SELECT_CENARIO,
   SENSORES,
   topicoComandoAtuador,
@@ -35,7 +36,7 @@ function publicarDiscovery() {
     const payload = {
       ...entidade.config,
       unique_id: `fazenda_${entidade.componente}_${entidade.chave}`,
-      device: DISPOSITIVO,
+      device: entidade.dispositivo || DISPOSITIVOS.estufa,
       state_topic: entidade.topico,
       ...(entidade.comando ? { command_topic: entidade.comando } : {}),
     };
@@ -54,7 +55,7 @@ function publicarDiscovery() {
       state_on: 'ON',
       state_off: 'OFF',
       icon: atuador.icone,
-      device: DISPOSITIVO,
+      device: atuador.dispositivo || DISPOSITIVOS.estufa,
     };
     client.publish(topicoDiscovery(atuador), JSON.stringify(payload), { retain: true });
   }
@@ -83,28 +84,20 @@ function publicarTelemetria() {
     return;
   }
 
-  const porChave = {
-    temperatura: valores.temperatura,
-    umidade: valores.umidade,
-    umidade_solo: valores.umidade_solo,
-    luminosidade: valores.luminosidade,
-  };
-
   for (const sensor of SENSORES) {
     if (sensor.chave === 'cenario') continue;
-    client.publish(sensor.topico, String(porChave[sensor.chave]), { retain: true });
+    const valor = valores[sensor.chave];
+    if (valor === undefined) continue;
+    client.publish(sensor.topico, String(valor), { retain: true });
   }
 }
 
 // ---------------------------------------------------------------------------
 // Comandos recebidos (HA, dashboard, fazenda 3D, agente)
 // ---------------------------------------------------------------------------
-function ligarHandlers() {
-  const topicosComando = new Map(ATUADORES.map((a) => [topicoComandoAtuador(a), a]));
+const topicosComando = new Map(ATUADORES.map((a) => [topicoComandoAtuador(a), a]));
 
-  client.subscribe([...topicosComando.keys(), SELECT_CENARIO.comando], { qos: 1 });
-
-  client.on('message', (topico, payload) => {
+client.on('message', (topico, payload) => {
     const valor = payload.toString();
 
     if (topico === SELECT_CENARIO.comando) {
@@ -118,6 +111,22 @@ function ligarHandlers() {
       return;
     }
 
+    if (topico === 'fazenda/simulador/ajustes/set') {
+      try {
+        const ajustes = JSON.parse(valor);
+        if (ajustes.limpar === true) sim.limparAjustes();
+        const aplicados = sim.definirAjustes(Object.fromEntries(
+          Object.entries(ajustes).filter(([chave]) => FAIXAS_AJUSTE[chave]),
+        ));
+        client.publish('fazenda/simulador/ajustes/state', JSON.stringify(aplicados), { retain: true });
+        log(`ajustes do simulador aplicados: ${Object.keys(aplicados).join(', ') || 'nenhum'}`);
+        publicarTelemetria();
+      } catch (erro) {
+        log('ajuste do simulador ignorado:', erro.message);
+      }
+      return;
+    }
+
     const atuador = topicosComando.get(topico);
     if (!atuador) return;
 
@@ -126,15 +135,15 @@ function ligarHandlers() {
     log(`${atuador.nome} -> ${ligado ? 'LIGADO' : 'DESLIGADO'}`);
     client.publish(topicoEstadoAtuador(atuador), ligado ? 'ON' : 'OFF', { retain: true });
   });
-}
 
 // ---------------------------------------------------------------------------
-// Seguranca: a irrigacao nunca passa do tempo maximo, mesmo se o agente errar
+// Limites locais mantidos no simulador, independentemente do agente ou HA.
 // ---------------------------------------------------------------------------
-sim.aoDesligarIrrigacao = ({ motivo, minutos }) => {
-  const irrigacao = ATUADORES.find((a) => a.chave === 'irrigacao');
-  client.publish(topicoEstadoAtuador(irrigacao), 'OFF', { retain: true });
-  client.publish('fazenda/sistema/evento', `irrigacao_desligada:${motivo}`, { retain: false });
+sim.aoDesligarAtuador = ({ atuador: chave, motivo, minutos }) => {
+  const atuador = ATUADORES.find((a) => a.chave === chave);
+  if (!atuador) return;
+  client.publish(topicoEstadoAtuador(atuador), 'OFF', { retain: true });
+  client.publish('fazenda/sistema/evento', `${chave}_desligado:${motivo}`, { retain: false });
 
   const numero = process.env.WHATSAPP_ALERT_NUMBER;
   if (numero) {
@@ -142,12 +151,12 @@ sim.aoDesligarIrrigacao = ({ motivo, minutos }) => {
       'bot/saida',
       JSON.stringify({
         to: numero,
-        body: `SAFETY - A irrigacao foi desligada automaticamente apos ${minutos} min (limite maximo configurado).`,
+        body: `LIMITE DE SEGURANCA - ${atuador.nome} foi desligado automaticamente apos ${minutos} min.`,
       }),
       { qos: 1 },
     );
   }
-  log(`IRRIGACAO DESLIGADA PELO LIMITE DE SEGURANCA (${minutos} min)`);
+  log(`${atuador.nome.toUpperCase()} DESLIGADO PELO LIMITE DE SEGURANCA (${minutos} min)`);
 };
 
 // ---------------------------------------------------------------------------
@@ -155,8 +164,13 @@ sim.aoDesligarIrrigacao = ({ motivo, minutos }) => {
 // ---------------------------------------------------------------------------
 client.on('connect', () => {
   log(`conectado ao broker ${config.mqtt.url}`);
+  client.subscribe([
+    ...topicosComando.keys(),
+    SELECT_CENARIO.comando,
+    'fazenda/simulador/ajustes/set',
+  ], { qos: 1 });
   publicarDiscovery();
-  ligarHandlers();
+  client.publish('fazenda/simulador/ajustes/state', JSON.stringify(sim.ajustes), { retain: true });
   publicarTelemetria();
 });
 

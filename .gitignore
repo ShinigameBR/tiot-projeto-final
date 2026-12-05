@@ -10,8 +10,11 @@ node_modules/
 # Segredos
 .env
 .env.local
+**/.env
+!**/.env.example
 *.key
 mosquitto/config/passwd
+homeassistant/secrets.yaml
 
 # Sessao do WhatsApp (NUNCA versionar: contem a sessao logada do seu chip)
 .wwebjs_auth/
@@ -37,6 +40,7 @@ agent/data/
 # Build da fazenda 3D
 farm3d/dist/
 farm3d/.vite/
+.run/
 
 # Sistema
 .DS_Store
