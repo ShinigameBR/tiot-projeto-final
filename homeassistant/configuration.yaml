@@ -6,6 +6,61 @@
 # O simulador publica MQTT Discovery, entao as entidades aparecem sozinhas.
 # Passo a passo no README.md.
 # ===========================================================================
+mqtt:
+  sensor:
+    - name: "Fazenda Mosquitto clientes conectados"
+      unique_id: fazenda_mosquitto_clientes_conectados
+      state_topic: "$SYS/broker/clients/connected"
+      value_template: "{{ value | int(0) }}"
+      expire_after: 25
+      icon: mdi:account-network
+
+    - name: "Fazenda Bot WhatsApp status"
+      unique_id: fazenda_bot_whatsapp_status
+      state_topic: "fazenda/sistema/bot_status_detalhe"
+      icon: mdi:whatsapp
+
+    - name: "Fazenda Bot heartbeat"
+      unique_id: fazenda_bot_heartbeat
+      state_topic: "fazenda/sistema/bot_heartbeat"
+      expire_after: 90
+      icon: mdi:heart-pulse
+
+    - name: "Fazenda Agent heartbeat"
+      unique_id: fazenda_agent_heartbeat
+      state_topic: "fazenda/agente/heartbeat"
+      expire_after: 90
+      icon: mdi:heart-pulse
+
+    - name: "Fazenda Agent última saída"
+      unique_id: fazenda_agent_ultima_saida
+      state_topic: "fazenda/agente/ultima_saida"
+      value_template: "{{ value_json.texto }}"
+      icon: mdi:robot
+
+  binary_sensor:
+    - name: "Fazenda Mosquitto online"
+      unique_id: fazenda_mosquitto_online
+      state_topic: "$SYS/broker/clients/connected"
+      value_template: "{{ 'ON' if value | int(0) > 0 else 'OFF' }}"
+      payload_on: "ON"
+      payload_off: "OFF"
+      device_class: connectivity
+      expire_after: 25
+
+    - name: "Fazenda Bot WhatsApp"
+      unique_id: fazenda_bot_whatsapp
+      state_topic: "fazenda/sistema/bot_status"
+      payload_on: "ONLINE"
+      payload_off: "OFFLINE"
+      device_class: connectivity
+
+    - name: "Fazenda Agent online"
+      unique_id: fazenda_agent_online
+      state_topic: "fazenda/agente/status"
+      payload_on: "ONLINE"
+      payload_off: "OFFLINE"
+      device_class: connectivity
 
 homeassistant:
   name: Fazenda Inteligente

@@ -140,3 +140,110 @@
                         '- Umidade do solo: ' ~ states('sensor.fazenda_umidade_solo') ~ '%' ~ '\n' ~
                         '- Cenario atual: ' ~ states('sensor.fazenda_cenario') ~ '\n' ~
                         'Bom descanso! Envie /status se quiser detalhes.'} | tojson }}
+
+- id: fazenda_alerta_oxigenio_lago
+  alias: "[Fazenda] Alerta de oxigênio baixo no lago"
+  description: >-
+    Alerta demonstrativo: oxigênio dissolvido abaixo de 4 mg/L por 1 minuto.
+    Ajuste o limite para a espécie e densidade antes de conectar hardware real.
+  mode: single
+  trigger:
+    - platform: numeric_state
+      entity_id: sensor.fazenda_oxigenio_dissolvido
+      below: 4
+      for:
+        minutes: 1
+  variables:
+    destino: !secret whatsapp_alert_number
+    leitura: "{{ states('sensor.fazenda_oxigenio_dissolvido') }}"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        qos: 1
+        retain: false
+        payload: >-
+          {{ {'to': destino,
+              'body': 'ALERTA DO LAGO - Oxigenio dissolvido em ' ~ leitura ~ ' mg/L. Verifique o aerador e a sonda. Limite configurado para demonstracao; confirme o valor adequado para a especie.'} | tojson }}
+
+- id: fazenda_alerta_amonia_lago
+  alias: "[Fazenda] Alerta de amônia no lago"
+  description: "Alerta demonstrativo para amônia acima de 0,5 mg/L por 2 minutos."
+  mode: single
+  trigger:
+    - platform: numeric_state
+      entity_id: sensor.fazenda_amonia
+      above: 0.5
+      for:
+        minutes: 2
+  variables:
+    destino: !secret whatsapp_alert_number
+    leitura: "{{ states('sensor.fazenda_amonia') }}"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        qos: 1
+        retain: false
+        payload: >-
+          {{ {'to': destino,
+              'body': 'ALERTA DO LAGO - Amonia em ' ~ leitura ~ ' mg/L. Verifique a sonda, alimentacao e renovacao da agua. Limite demonstrativo, revise conforme o cultivo.'} | tojson }}
+
+- id: fazenda_alerta_bateria_baixa
+  alias: "[Fazenda] Alerta de bateria baixa"
+  description: "Notifica quando a bateria do sistema renovável fica abaixo de 20%."
+  mode: single
+  trigger:
+    - platform: numeric_state
+      entity_id: sensor.fazenda_bateria_percentual
+      below: 20
+      for:
+        minutes: 2
+  variables:
+    destino: !secret whatsapp_alert_number
+    leitura: "{{ states('sensor.fazenda_bateria_percentual') }}"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        qos: 1
+        retain: false
+        payload: >-
+          {{ {'to': destino,
+              'body': 'ALERTA DE ENERGIA - Carga da bateria em ' ~ leitura ~ '%. Verifique geração solar, consumo e estado do inversor.'} | tojson }}
+
+- id: fazenda_evento_comando_voz
+  alias: "[Fazenda] Notificar comando por voz"
+  description: "Encaminha o resultado de comandos de voz da fazenda 3D ao WhatsApp de alertas."
+  mode: queued
+  max: 10
+  trigger:
+    - platform: mqtt
+      topic: fazenda/sistema/voz
+  variables:
+    destino: !secret whatsapp_alert_number
+    evento: "{{ trigger.payload_json }}"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        qos: 1
+        retain: false
+        payload: >-
+          {{ {'to': destino,
+              'body': 'COMANDO POR VOZ - ' ~ evento.comando ~ '\n' ~ evento.resultado} | tojson }}
+
+- id: fazenda_registrar_falha_agent
+  alias: "[Fazenda] Registrar falha do agent"
+  mode: queued
+  trigger:
+    - platform: mqtt
+      topic: fazenda/monitor/evento
+  condition:
+    - condition: template
+      value_template: "{{ trigger.payload_json.tipo == 'agent_falha_llm' }}"
+  action:
+    - service: logbook.log
+      data:
+        name: "{{ trigger.payload_json.servico }}"
+        message: "{{ trigger.payload_json.mensagem }}"

@@ -23,7 +23,7 @@ export const DEFINICOES = [
     function: {
       name: 'ler_sensor',
       description:
-        'Retorna a leitura ATUAL (agora) de um sensor da estufa. Use sempre antes de responder perguntas sobre clima ou solo.',
+        'Retorna a leitura ATUAL (agora) de qualquer sensor da fazenda. Use antes de responder perguntas sobre telemetria.',
       parameters: {
         type: 'object',
         properties: {
@@ -65,7 +65,7 @@ export const DEFINICOES = [
     function: {
       name: 'controlar_dispositivo',
       description:
-        'Liga ou desliga um atuador da estufa. A irrigacao e uma acao sensivel: exige confirmacao do usuario e respeita limite de tempo.',
+        'Liga ou desliga um atuador do catalogo. Irrigacao, aerador, alimentador e bomba do lago exigem confirmacao e duracao limitada.',
       parameters: {
         type: 'object',
         properties: {
@@ -117,6 +117,61 @@ export const DEFINICOES = [
       parameters: { type: 'object', properties: {}, additionalProperties: false },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'criar_agendamento',
+      description:
+        'Cria uma regra persistente que executa uma acao quando uma ou mais leituras MQTT cruzarem limites. Use operador=todas para AND ou qualquer para OR. A regra rearma quando as condicoes deixam de ser verdadeiras. Atue apenas em dispositivos do catalogo.',
+      parameters: {
+        type: 'object',
+        properties: {
+          condicoes: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 8,
+            items: {
+              type: 'object',
+              properties: {
+                sensor: { type: 'string', enum: CHAVES_SENSOR },
+                condicao: { type: 'string', enum: ['acima', 'abaixo', 'igual'] },
+                valor: { type: 'number' },
+              },
+              required: ['sensor', 'condicao', 'valor'],
+              additionalProperties: false,
+            },
+          },
+          operador: { type: 'string', enum: ['todas', 'qualquer'] },
+          dispositivo: { type: 'string', enum: CHAVES_DISPOSITIVO },
+          acao: { type: 'string', enum: ['ligar', 'desligar'] },
+          duracao_min: { type: 'integer', minimum: 1, maximum: 60 },
+        },
+        required: ['condicoes', 'operador', 'dispositivo', 'acao'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'listar_agendamentos',
+      description: 'Lista os agendamentos de automacao criados por este usuario e seus IDs.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'excluir_agendamento',
+      description: 'Exclui um agendamento deste usuario pelo ID exato retornado pela lista.',
+      parameters: {
+        type: 'object',
+        properties: { id: { type: 'string', minLength: 3, maxLength: 80 } },
+        required: ['id'],
+        additionalProperties: false,
+      },
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -137,7 +192,9 @@ export function criarControleAtuadores({ publicar, irrigacaoMaxMin, log = consol
     cancelar(dispositivo.base);
     publicar(`${dispositivo.base}/set`, 'ON');
 
-    const limite = dispositivo.sensivel ? irrigacaoMaxMin : 60;
+    const limite = dispositivo.sensivel
+      ? (dispositivo.limiteDuracaoMin ?? irrigacaoMaxMin)
+      : 60;
     const duracao = minutos ? Math.min(Math.round(minutos), limite) : null;
 
     if (duracao) {
@@ -170,6 +227,7 @@ export function criarExecutor(ctx) {
     regras,
     seguranca,
     atuadores,
+    agendamentos,
     numero,
     nomeUsuario,
     ha,
@@ -282,7 +340,8 @@ export function criarExecutor(ctx) {
 
     // Acao sensivel -> confirmacao explicita antes de qualquer publicacao MQTT.
     if (dispositivo.sensivel) {
-      const pedido = duracaoMin ? Math.min(Math.round(duracaoMin), irrigacaoMaxMin) : 5;
+      const limite = dispositivo.limiteDuracaoMin ?? irrigacaoMaxMin;
+      const pedido = duracaoMin ? Math.min(Math.round(duracaoMin), limite) : Math.min(5, limite);
       const resumo = `ligar a ${dispositivo.rotulo} por ${pedido} minuto(s)`;
       seguranca.registrarPendente(numero, {
         resumo,
@@ -291,7 +350,7 @@ export function criarExecutor(ctx) {
       return {
         status: 'aguardando_confirmacao',
         acao_pendente: resumo,
-        limite_maximo_min: irrigacaoMaxMin,
+        limite_maximo_min: limite,
         instrucao:
           'Peca ao usuario responder SIM para confirmar (vale por ' +
           `${seguranca.ttlMinutos} min). NAO afirme que ja ligou.`,
@@ -357,6 +416,43 @@ export function criarExecutor(ctx) {
     };
   }
 
+  function criarAgendamento({ condicoes, operador, dispositivo, acao, duracao_min }) {
+    const regra = agendamentos.adicionar({
+      condicoes,
+      operador,
+      dispositivo,
+      acao,
+      duracaoMin: duracao_min,
+      numero,
+      nome: nomeUsuario,
+    });
+    return {
+      criado: true,
+      id: regra.id,
+      condicoes: regra.condicoes.map((c) => `${c.rotulo} ${c.condicao} ${c.valor}${c.unidade}`).join(regra.operador === 'todas' ? ' e ' : ' ou '),
+      acao: `${regra.acao} ${regra.dispositivoRotulo}${regra.duracaoMin ? ` por ${regra.duracaoMin} min` : ''}`,
+      observacao: 'Dispara na transicao de falso para verdadeiro e rearma quando a regra deixa de ser satisfeita. O primeiro estado apos iniciar o agente serve como linha de base.',
+    };
+  }
+
+  function listarAgendamentos() {
+    const lista = agendamentos.listar(numero);
+    return {
+      total: lista.length,
+      agendamentos: lista.map((r) => ({
+        id: r.id,
+        quando: r.condicoes.map((c) => `${c.rotulo} ${c.condicao} ${c.valor}${c.unidade}`).join(r.operador === 'todas' ? ' e ' : ' ou '),
+        acao: `${r.acao} ${r.dispositivoRotulo}${r.duracaoMin ? ` por ${r.duracaoMin} min` : ''}`,
+        ultima_execucao: r.ultimaExecucao,
+      })),
+    };
+  }
+
+  function excluirAgendamento({ id }) {
+    const removido = agendamentos.remover(id, numero);
+    return removido ? { excluido: true, id } : { excluido: false, erro: 'Agendamento nao encontrado para este usuario.' };
+  }
+
   const implementacoes = {
     ler_sensor: ({ nome }) => lerSensor(nome),
     consultar_historico: ({ sensor, horas }) => consultarHistorico(sensor, horas),
@@ -365,6 +461,9 @@ export function criarExecutor(ctx) {
     criar_alerta: ({ sensor, condicao, valor }) => criarAlerta(sensor, condicao, valor),
     listar_dispositivos: () => listarDispositivos(),
     listar_alertas: () => listarAlertas(),
+    criar_agendamento: (args) => criarAgendamento(args),
+    listar_agendamentos: () => listarAgendamentos(),
+    excluir_agendamento: (args) => excluirAgendamento(args),
   };
 
   return async function executar(nomeFerramenta, argumentos = {}) {

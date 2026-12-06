@@ -55,6 +55,22 @@ views:
               green: 40
               yellow: 30
               red: 0
+          - type: entities
+        title: Saúde dos serviços
+        state_color: true
+        entities:
+          - entity: binary_sensor.fazenda_mosquitto_online
+          - entity: sensor.fazenda_mosquitto_clientes_conectados
+          - entity: binary_sensor.fazenda_bot_whatsapp
+          - entity: sensor.fazenda_bot_whatsapp_status
+          - entity: sensor.fazenda_bot_heartbeat
+          - entity: binary_sensor.fazenda_agent_online
+          - entity: sensor.fazenda_agent_heartbeat
+
+      - type: entities
+        title: Última saída do agent
+        entities:
+          - entity: sensor.fazenda_agent_ultima_saida
 
       - type: glance
         title: Atuadores
@@ -86,7 +102,8 @@ views:
           ### 🧊 Gêmeo digital 3D
 
           [Abrir a fazenda em 3D](http://localhost:5173) — a cena lê o **mesmo broker MQTT**
-          e reage em tempo real às leituras de solo, calor e aos atuadores.
+          e reage em tempo real aos quatro domínios e aos atuadores. No simulador é possível
+          ajustar valores e enviar cenários pelo mesmo fluxo MQTT.
 
       - type: entities
         title: Estação
@@ -160,3 +177,104 @@ views:
           Irrigação tem **teto de 15 min** e o simulador desliga sozinho ao atingir o limite.
           Comandos sensíveis vindos do WhatsApp exigem confirmação (`SIM`).
           Falhas do agente não afetam estas automações.
+
+  - title: Rebanho
+    path: rebanho
+    icon: mdi:cow
+    theme: fazenda
+    cards:
+      - type: markdown
+        content: >-
+          ## 🐄 Rebanho
+
+          Indicadores agregados de demonstração. Para produção, use cadastro individual,
+          histórico de vacinação e registros veterinários com acesso controlado.
+      - type: entities
+        title: População e ciclo de vida
+        entities:
+          - entity: sensor.fazenda_bovinos_total
+            name: Bovinos no rebanho
+          - entity: sensor.fazenda_bezerros
+            name: Bezerros
+          - entity: sensor.fazenda_nascimentos_ano
+            name: Nascimentos no ano
+          - entity: sensor.fazenda_vida_util_media_anos
+            name: Vida útil média estimada
+          - entity: sensor.fazenda_vacinas_pendentes
+            name: Vacinas pendentes
+
+  - title: Lago
+    path: lago
+    icon: mdi:fish
+    theme: fazenda
+    cards:
+      - type: markdown
+        content: >-
+          ## 🐟 Lago e qualidade da água
+
+          Os limites de alerta são demonstrativos e devem ser ajustados à espécie, biomassa
+          e orientação técnica antes de qualquer uso com equipamento real.
+      - type: entities
+        title: Sonda multiparâmetros
+        entities:
+          - entity: sensor.fazenda_peixes_estimados
+            name: Peixes estimados
+          - entity: sensor.fazenda_oxigenio_dissolvido
+            name: Oxigênio dissolvido
+          - entity: sensor.fazenda_temperatura_agua
+            name: Temperatura da água
+          - entity: sensor.fazenda_ph_agua
+            name: pH
+          - entity: sensor.fazenda_amonia
+            name: Amônia
+          - entity: sensor.fazenda_turbidez
+            name: Turbidez
+          - entity: sensor.fazenda_algas
+            name: Índice de algas
+          - entity: sensor.fazenda_nivel_agua
+            name: Nível da água
+          - entity: sensor.fazenda_racao_disponivel
+            name: Ração disponível
+      - type: entities
+        title: Controladores
+        state_color: true
+        entities:
+          - entity: switch.fazenda_aerador_lago
+            name: Aerador
+          - entity: switch.fazenda_alimentador_peixes
+            name: Alimentador
+          - entity: switch.fazenda_bomba_lago
+            name: Recirculação
+
+  - title: Energia
+    path: energia
+    icon: mdi:solar-power
+    theme: fazenda
+    cards:
+      - type: entities
+        title: Consumo e geração
+        entities:
+          - entity: sensor.fazenda_consumo_potencia
+            name: Consumo instantâneo
+          - entity: sensor.fazenda_consumo_diario
+            name: Consumo diário
+          - entity: sensor.fazenda_geracao_solar
+            name: Geração solar instantânea
+          - entity: sensor.fazenda_geracao_solar_diaria
+            name: Geração solar diária
+          - entity: sensor.fazenda_bateria_percentual
+            name: Carga da bateria
+      - type: entities
+        title: Controle renovável
+        state_color: true
+        entities:
+          - entity: switch.fazenda_inversor_solar
+            name: Inversor solar
+      - type: history-graph
+        title: Energia nas últimas 24 horas
+        hours_to_show: 24
+        entities:
+          - entity: sensor.fazenda_consumo_potencia
+            name: Consumo (W)
+          - entity: sensor.fazenda_geracao_solar
+            name: Geração solar (W)

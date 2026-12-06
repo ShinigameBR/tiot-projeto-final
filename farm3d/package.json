@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Gemeo digital 3D da estufa, conectado ao mesmo broker MQTT do Home Assistant.",
+  "description": "Gêmeo digital 3D de uma fazenda, conectado ao mesmo broker MQTT do Home Assistant.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
