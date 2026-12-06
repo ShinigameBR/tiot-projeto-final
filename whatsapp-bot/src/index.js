@@ -23,6 +23,13 @@ const log = (...args) =>
 
 const TOPICO_ENTRADA = 'bot/entrada';
 const TOPICO_SAIDA = 'bot/saida';
+const TOPICO_STATUS_BOT = 'fazenda/sistema/bot_status';
+const TOPICO_STATUS_DETALHE = 'fazenda/sistema/bot_status_detalhe';
+const TOPICO_HEARTBEAT_BOT = 'fazenda/sistema/bot_heartbeat';
+
+let whatsappPronto = false;
+let statusWhatsApp = 'INICIANDO';
+let heartbeatTimer;
 
 /** Converte um número ou ID @c.us para o formato esperado pelo WhatsApp. */
 function normalizarNumero(valor) {
@@ -104,12 +111,24 @@ const mqttClient = mqtt.connect(
     username: process.env.MQTT_USER || 'fazenda',
     password: process.env.MQTT_PASS || '',
     clientId: `fazenda-bot-${process.pid}`,
+    will: {
+      topic: TOPICO_STATUS_BOT,
+      payload: 'OFFLINE',
+      qos: 1,
+      retain: true,
+    },
   },
 );
 
 mqttClient.on('connect', () => {
   log('conectado ao broker');
   mqttClient.subscribe(TOPICO_SAIDA, { qos: 1 });
+
+  atualizarStatusWhatsApp(statusWhatsApp);
+  publicarHeartbeatBot();
+
+  clearInterval(heartbeatTimer);
+  heartbeatTimer = setInterval(publicarHeartbeatBot, 30_000);
 });
 
 mqttClient.on('error', (erro) => log('erro MQTT:', erro.message));
@@ -126,21 +145,29 @@ const client = new Client({
 });
 
 client.on('qr', (qr) => {
+  atualizarStatusWhatsApp('AGUARDANDO_QR');
   log('escaneie o QR Code abaixo com o WhatsApp (Aparelhos conectados):');
   qrcode.generate(qr, { small: true });
 });
 
-client.on('authenticated', () => log('sessao autenticada'));
-client.on('auth_failure', (msg) => log('FALHA DE AUTENTICACAO:', msg));
+client.on('authenticated', () => {
+  atualizarStatusWhatsApp('AUTENTICADO');
+  log('sessao autenticada');
+});
+
+client.on('auth_failure', (msg) => {
+  atualizarStatusWhatsApp('FALHA_AUTENTICACAO');
+  log('FALHA DE AUTENTICACAO:', msg);
+});
 
 client.on('ready', () => {
+  atualizarStatusWhatsApp('PRONTO');
   log('pronto para enviar e receber mensagens');
-  mqttClient.publish('fazenda/sistema/bot_status', 'ONLINE', { retain: true });
 });
 
 client.on('disconnected', (motivo) => {
+  atualizarStatusWhatsApp('DESCONECTADO');
   log('desconectado do WhatsApp:', motivo);
-  mqttClient.publish('fazenda/sistema/bot_status', 'OFFLINE', { retain: true });
 });
 
 // WhatsApp -> MQTT
@@ -276,10 +303,41 @@ client.initialize();
 
 const encerrar = async () => {
   log('encerrando...');
-  mqttClient.publish('fazenda/sistema/bot_status', 'OFFLINE', { retain: true });
+  clearInterval(heartbeatTimer);
+  atualizarStatusWhatsApp('DESCONECTADO');
+
   await client.destroy().catch(() => {});
-  mqttClient.end(true, () => process.exit(0));
+  mqttClient.end(false, () => process.exit(0));
 };
+
+function publicarMonitoramento(topico, payload, retain = false) {
+  if (!mqttClient.connected) return;
+
+  mqttClient.publish(topico, payload, {
+    qos: 1,
+    retain,
+  });
+}
+
+function atualizarStatusWhatsApp(status) {
+  statusWhatsApp = status;
+  whatsappPronto = status === 'PRONTO';
+
+  publicarMonitoramento(
+    TOPICO_STATUS_BOT,
+    whatsappPronto ? 'ONLINE' : 'OFFLINE',
+    true,
+  );
+
+  publicarMonitoramento(TOPICO_STATUS_DETALHE, status, true);
+}
+
+function publicarHeartbeatBot() {
+  publicarMonitoramento(
+    TOPICO_HEARTBEAT_BOT,
+    new Date().toISOString(),
+  );
+}
 
 process.on('SIGINT', encerrar);
 process.on('SIGTERM', encerrar);

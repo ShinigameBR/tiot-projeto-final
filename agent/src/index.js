@@ -34,6 +34,7 @@ const AJUDA = [
 // ---------------------------------------------------------------------------
 const estado = criarEstado();
 const auditoria = criarAuditoria(config.arquivoAuditoria);
+let heartbeatTimer;
 
 const client = mqtt.connect(config.mqtt.url, {
   username: config.mqtt.username,
@@ -47,8 +48,36 @@ const client = mqtt.connect(config.mqtt.url, {
   },
 });
 
+function publicarUltimaSaida(texto) {
+  const resumo = String(texto ?? '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 180);
+
+  client.publish(
+    'fazenda/agente/ultima_saida',
+    JSON.stringify({ texto: resumo }),
+    { qos: 1, retain: true },
+  );
+}
+
 function responder(destino, corpo) {
-  client.publish(config.topicoSaida, JSON.stringify({ to: destino, body: corpo }), { qos: 1 });
+  client.publish(
+    config.topicoSaida,
+    JSON.stringify({ to: destino, body: corpo }),
+    { qos: 1 },
+  );
+
+  publicarUltimaSaida(corpo);
+}
+
+function publicarHeartbeatAgent() {
+  if (!client.connected) return;
+
+  client.publish(
+    'fazenda/agente/heartbeat',
+    new Date().toISOString(),
+    { qos: 0, retain: false },
+  );
 }
 
 const seguranca = criarSeguranca({
@@ -366,37 +395,40 @@ async function tratarMensagem(evento) {
     log,
   });
 
+  let resultado;
   try {
-    const resultado = await conversar({
+    resultado = await conversar({
       mensagens,
       promptSistema,
       ferramentas: DEFINICOES,
       executarFerramenta,
       log,
     });
-
-    const resposta = resultado.texto || 'Nao consegui formular uma resposta. Tente de novo.';
-    memorias.set(
-      numero,
-      [...mensagens.slice(-6), { role: 'assistant', content: resposta }],
-    );
-
-    responder(numero, resposta);
-
-    await auditoria.registrar({
-      numero,
-      nome,
-      origem,
-      mensagem: texto,
-      tipo: 'agente_llm',
-      modelo: config.llm.modelo,
-      ferramentas: resultado.chamadas,
-      resposta,
-    });
   } catch (erro) {
-    log('falha no agente LLM:', erro.message);
-    const aviso =
-      'Estou com dificuldade para falar com o modelo de IA agora.\n' +
+    // Somente erros da chamada ao modelo devem gerar o fallback de indisponibilidade.
+    // Antes, falhas posteriores (por exemplo, ao gravar auditoria) também eram
+    // classificadas incorretamente como falha do provedor.
+    log('falha ao consultar o agente LLM:', {
+      message: erro?.message,
+      code: erro?.code,
+      status: erro?.status ?? erro?.statusCode,
+      cause: erro?.cause?.message,
+    });
+
+    if (client.connected) {
+        client.publish(
+          'fazenda/monitor/evento',
+          JSON.stringify({
+            tipo: 'agent_falha_llm',
+            servico: 'Agent',
+            mensagem: 'Falha ao consultar o provedor LLM; verificar o log local.',
+            em: new Date().toISOString(),
+          }),
+          { qos: 1, retain: false },
+        );
+      }
+
+    const aviso = 'Estou com dificuldade para falar com o modelo de IA agora.\n' +
       'As automacoes da estufa continuam funcionando e voce pode usar os comandos diretos:\n' +
       '/status, /regar, /ventilar, /luz on|off, /atuador <chave> on|off [min], /desligar';
     responder(numero, aviso);
@@ -408,7 +440,27 @@ async function tratarMensagem(evento) {
       tipo: 'fallback',
       motivo: erro.message,
     });
+    return;
   }
+
+  const resposta = resultado?.texto || 'Nao consegui formular uma resposta. Tente de novo.';
+  memorias.set(
+    numero,
+    [...mensagens.slice(-6), { role: 'assistant', content: resposta }],
+  );
+
+  responder(numero, resposta);
+
+  await auditoria.registrar({
+    numero,
+    nome,
+    origem,
+    mensagem: texto,
+    tipo: 'agente_llm',
+    modelo: config.llm.modelo,
+    ferramentas: resultado?.chamadas,
+    resposta,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -418,6 +470,8 @@ client.on('connect', () => {
   log(`conectado ao broker ${config.mqtt.url}`);
   client.subscribe(['fazenda/#', config.topicoEntrada], { qos: 1 });
   client.publish('fazenda/agente/status', 'ONLINE', { retain: true, qos: 1 });
+  clearInterval(heartbeatTimer);
+  heartbeatTimer = setInterval(publicarHeartbeatAgent, 30_000);
   log(`modelo: ${config.llm.modelo} (${config.llm.baseUrl})`);
   log(`sensores conhecidos: ${Object.keys(SENSORES).join(', ')}`);
   log(`dispositivos: ${Object.keys(DISPOSITIVOS).join(', ')}`);
@@ -447,9 +501,23 @@ client.on('message', async (topico, payload) => {
 });
 
 process.on('SIGINT', () => {
-  log('encerrando...');
-  client.publish('fazenda/agente/status', 'OFFLINE', { retain: true });
-  client.end(true, () => process.exit(0));
+  clearInterval(heartbeatTimer);
+  client.publish(
+    'fazenda/agente/status',
+    'OFFLINE',
+    { retain: true, qos: 1 },
+    () => client.end(false, () => process.exit(0)),
+  );
+});
+
+process.on('SIGTERM', () => {
+  clearInterval(heartbeatTimer);
+  client.publish(
+    'fazenda/agente/status',
+    'OFFLINE',
+    { retain: true, qos: 1 },
+    () => client.end(false, () => process.exit(0)),
+  );
 });
 
 await Promise.all([regras.carregar(), agendamentos.carregar()]);

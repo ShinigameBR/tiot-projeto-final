@@ -55,6 +55,22 @@ views:
               green: 40
               yellow: 30
               red: 0
+          - type: entities
+        title: Saúde dos serviços
+        state_color: true
+        entities:
+          - entity: binary_sensor.fazenda_mosquitto_online
+          - entity: sensor.fazenda_mosquitto_clientes_conectados
+          - entity: binary_sensor.fazenda_bot_whatsapp
+          - entity: sensor.fazenda_bot_whatsapp_status
+          - entity: sensor.fazenda_bot_heartbeat
+          - entity: binary_sensor.fazenda_agent_online
+          - entity: sensor.fazenda_agent_heartbeat
+
+      - type: entities
+        title: Última saída do agent
+        entities:
+          - entity: sensor.fazenda_agent_ultima_saida
 
       - type: glance
         title: Atuadores

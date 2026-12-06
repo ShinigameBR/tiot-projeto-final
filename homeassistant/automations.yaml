@@ -232,3 +232,18 @@
         payload: >-
           {{ {'to': destino,
               'body': 'COMANDO POR VOZ - ' ~ evento.comando ~ '\n' ~ evento.resultado} | tojson }}
+
+- id: fazenda_registrar_falha_agent
+  alias: "[Fazenda] Registrar falha do agent"
+  mode: queued
+  trigger:
+    - platform: mqtt
+      topic: fazenda/monitor/evento
+  condition:
+    - condition: template
+      value_template: "{{ trigger.payload_json.tipo == 'agent_falha_llm' }}"
+  action:
+    - service: logbook.log
+      data:
+        name: "{{ trigger.payload_json.servico }}"
+        message: "{{ trigger.payload_json.mensagem }}"
