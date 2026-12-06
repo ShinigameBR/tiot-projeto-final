@@ -140,32 +140,50 @@ Em navegadores sem reconhecimento de fala, os controles e ajustes MQTT continuam
 | MQTT (TCP) | `localhost:1883` |
 | MQTT (WebSocket) | `ws://localhost:9001` |
 
+
+### 3.3 Monitoramento operacional
+
+O dashboard do Home Assistant apresenta o estado do broker Mosquitto, a conexão do WhatsApp,
+a disponibilidade do agent e os sinais periódicos de atividade dos processos. Também exibe a
+última saída resumida do agent e registra falhas operacionais selecionadas na Atividade do
+Home Assistant. O monitoramento aproveita o broker MQTT já utilizado pelo projeto e não requer
+um serviço de visualização separado.
+
 ---
 
 ## 4. Mapa de tópicos MQTT
 
-| Tópico | Direção | Payload |
+| Tópico | Direção | Descrição do payload |
 |---|---|---|
-| `fazenda/estufa/temperatura` | sim → broker | `24.7` (°C) |
-| `fazenda/estufa/umidade` | sim → broker | `66.2` (%) |
-| `fazenda/canteiro1/umidade_solo` | sim → broker | `54.1` (%) |
-| `fazenda/estufa/luminosidade` | sim → broker | `14200` (lx) |
-| `fazenda/sistema/estacao_online` | sim → broker | `ON` / `OFF` |
-| `fazenda/sistema/cenario` | sim → broker | `normal` \| `onda_calor` \| `seca` \| `falha_sensor` |
-| `fazenda/sistema/cenario/set` | qualquer → sim | mesmo domínio acima |
-| `fazenda/rebanho/<métrica>` | sim → broker | população, bezerros, nascimentos, vacinas e vida útil estimada |
-| `fazenda/lago/<métrica>` | sim → broker | peixes, oxigênio, temperatura, pH, amônia, turbidez, algas, nível e ração |
-| `fazenda/energia/<métrica>` | sim → broker | consumo, geração solar e bateria |
-| `fazenda/<atuador>/set` · `.../state` | comando · estado | `ON` / `OFF` para estufa, lago e inversor solar |
-| `fazenda/simulador/ajustes/set` | fazenda 3D → sim | JSON numérico validado por faixa e catálogo |
-| `fazenda/simulador/ajustes/state` | sim → fazenda 3D | JSON dos ajustes temporários ativos |
-| `fazenda/sistema/voz` | fazenda 3D → HA | evento com comando e resultado para notificação WhatsApp |
-| `fazenda/agente/status` | agente (LWT) | `ONLINE` / `OFFLINE` |
-| `bot/entrada` | bot → agente | `{"from","number","body","name","timestamp"}` |
-| `bot/saida` | agente/HA → bot | `{"to","body"}` |
-| `homeassistant/<tipo>/fazenda_<id>/config` | sim → HA | JSON de MQTT Discovery |
+| `fazenda/estufa/temperatura` | simulador → broker | Temperatura da estufa em °C |
+| `fazenda/estufa/umidade` | simulador → broker | Umidade relativa do ar em % |
+| `fazenda/canteiro1/umidade_solo` | simulador → broker | Umidade do solo em % |
+| `fazenda/estufa/luminosidade` | simulador → broker | Luminosidade em lux |
+| `fazenda/sistema/estacao_online` | simulador → broker | Estado da estação: ON ou OFF |
+| `fazenda/sistema/cenario` | simulador → broker | Cenário atual: normal, onda_calor, seca ou falha_sensor |
+| `fazenda/sistema/cenario/set` | Home Assistant/3D/agent → simulador | Solicitação de mudança do cenário |
+| `fazenda/rebanho/<métrica>` | simulador → broker | Indicadores do rebanho: bovinos, bezerros, nascimentos, vacinas e vida útil |
+| `fazenda/lago/<métrica>` | simulador → broker | Indicadores do lago: peixes, oxigênio, temperatura, pH, amônia, turbidez, algas, nível e ração |
+| `fazenda/energia/<métrica>` | simulador → broker | Consumo, geração solar e carga da bateria |
+| `fazenda/<atuador>/set` · `fazenda/<atuador>/state` | comandos · simulador | Comando e estado ON/OFF dos equipamentos da estufa, lago e energia |
+| `fazenda/simulador/ajustes/set` | fazenda 3D → simulador | Ajustes numéricos temporários das leituras |
+| `fazenda/simulador/ajustes/state` | simulador → fazenda 3D | Ajustes temporários atualmente ativos |
+| `fazenda/sistema/voz` | fazenda 3D → Home Assistant | Comando reconhecido e resultado para notificação WhatsApp |
+| `$SYS/broker/clients/connected` | Mosquitto → Home Assistant | Quantidade atual de clientes conectados ao broker |
+| `fazenda/sistema/bot_status` | bot → Home Assistant | Estado da conexão WhatsApp: ONLINE quando pronto; OFFLINE quando indisponível |
+| `fazenda/sistema/bot_status_detalhe` | bot → Home Assistant | Etapa da sessão: INICIANDO, AGUARDANDO_QR, AUTENTICADO, PRONTO, DESCONECTADO ou FALHA_AUTENTICACAO |
+| `fazenda/sistema/bot_heartbeat` | bot → Home Assistant | Horário da última atividade periódica do bot |
+| `fazenda/agente/status` | agent → Home Assistant | Disponibilidade do agent: ONLINE ou OFFLINE |
+| `fazenda/agente/heartbeat` | agent → Home Assistant | Horário da última atividade periódica do agent |
+| `fazenda/agente/ultima_saida` | agent → Home Assistant | JSON com o texto resumido da saída mais recente |
+| `fazenda/monitor/evento` | agent → Home Assistant | Evento operacional com tipo, serviço, descrição e horário; inclui falhas selecionadas do LLM |
+| `bot/entrada` | bot → agent | Mensagem recebida: remetente, número, conteúdo, nome e horário |
+| `bot/saida` | agent/Home Assistant → bot | Resposta a enviar pelo WhatsApp: destinatário e conteúdo |
+| `homeassistant/<tipo>/fazenda_<id>/config` | simulador → Home Assistant | Definição de entidade por MQTT Discovery |
 
-Todos os tópicos de estado são **retained**: quem entra depois já vê o último valor.
+Os estados de sensores, equipamentos e disponibilidade podem manter o valor mais recente para os
+consumidores MQTT. Heartbeats representam atividade recente; eventos registram ocorrências
+selecionadas e não constituem um histórico completo de logs.
 
 ---
 
@@ -190,7 +208,12 @@ Todos os tópicos de estado são **retained**: quem entra depois já vê o últi
 | `switch.fazenda_aerador_lago`, `switch.fazenda_alimentador_peixes`, `switch.fazenda_bomba_lago` | Discovery |
 | `switch.fazenda_inversor_solar` | Discovery |
 | `select.fazenda_cenario` | Discovery |
-| `sensor.fazenda_temperatura_media_24h` etc. | Integração `statistics` |
+| `sensor.fazenda_mosquitto_clientes_conectados`, `binary_sensor.fazenda_mosquitto_online` | MQTT — atividade e conectividade do Mosquitto |
+| `binary_sensor.fazenda_bot_whatsapp`, `sensor.fazenda_bot_whatsapp_status` | MQTT — conexão e etapa da sessão WhatsApp |
+| `sensor.fazenda_bot_heartbeat` | MQTT — atividade recente do processo do bot |
+| `binary_sensor.fazenda_agent_online`, `sensor.fazenda_agent_heartbeat` | MQTT — disponibilidade e atividade recente do agent |
+| `sensor.fazenda_agent_ultima_saida` | MQTT — saída resumida mais recente do agent |
+| sensor.fazenda_temperatura_media_24h etc. | Integração statistics |
 
 **Automações determinísticas** (`homeassistant/automations.yaml`):
 
@@ -201,6 +224,7 @@ Todos os tópicos de estado são **retained**: quem entra depois já vê o últi
 5. `[Fazenda] Resumo diário inteligente` — 18h, relatório com métricas de 24h
 6. Alertas demonstrativos de oxigênio/amônia no lago e bateria baixa
 7. Comandos reconhecidos por voz publicados no WhatsApp por um tópico de evento próprio
+8. Falhas selecionadas do agent registradas na Atividade do Home Assistant
 
 ---
 
@@ -232,6 +256,7 @@ Todos os tópicos de estado são **retained**: quem entra depois já vê o últi
 | **Limite de tempo** | agente + simulador | Irrigação até 15 min; aerador 30 min; alimentador 1 min; bomba do lago 10 min. O simulador aplica o teto localmente |
 | **Rate limit** | `agent/src/seguranca.js` | `BOT_RATE_LIMIT_PER_MIN` mensagens por número |
 | **Log de auditoria** | `agent/data/auditoria.jsonl` | JSONL com número, mensagem, tools chamadas e resposta |
+| **Telemetria no HA** | MQTT + entidades de monitoramento | Exibe estados e atividade operacional resumida do broker, do bot e do agent |
 | **Fallback** | `agent/src/index.js` | `/status`, `/regar`, `/ventilar`, `/luz`, `/desligar` funcionam sem LLM |
 | **Segredos** | `.env` + `.gitignore` | Token, senha do broker e chave da API fora do repositório |
 | **Agendamentos** | `agent/src/agendamentos.js` | Dono por número autorizado, catálogo fixo, duração limitada e disparo por transição |
@@ -295,6 +320,7 @@ Depois envie uma mensagem de um número **não autorizado** → é ignorada e re
 | Sensor virtual temp + umidade em MQTT | ✅ | `sensor-sim/` |
 | Cenários de simulação (calor, seca, falha) | ✅ | `sensor-sim/src/simulacao.js` |
 | Dashboard do HA com gráficos e controles | ✅ | `homeassistant/dashboards/fazenda.yaml` + tema |
+| Monitoramento de Mosquitto, bot e agent pelo MQTT | Descrição funcional | seções 3.3, 4 e 5 |
 | Automação fixa ≥ 30 °C → WhatsApp | ✅ | `automations.yaml` #1 |
 | Bot WhatsApp integrado via MQTT | ✅ | `whatsapp-bot/` |
 | Agente LLM com ≥ 3 tools | ✅ (9) | `agent/src/ferramentas.js` |
