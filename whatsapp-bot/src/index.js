@@ -13,6 +13,7 @@ import dotenv from 'dotenv';
 import mqtt from 'mqtt';
 import qrcode from 'qrcode-terminal';
 import wweb from 'whatsapp-web.js';
+import { normalizarNumeroAutorizacao } from '../../shared/normalizacao-whatsapp.js';
 
 const { Client, LocalAuth } = wweb;
 
@@ -57,7 +58,7 @@ function normalizarNumero(valor) {
 
 const permitidos = (process.env.WHATSAPP_ALLOWED_NUMBERS || '')
   .split(',')
-  .map((numero) => normalizarNumero(numero))
+  .map((numero) => normalizarNumeroAutorizacao(numero))
   .filter(Boolean);
 
 const AUDIO_TRANSCRIPTION_ENABLED = process.env.WHATSAPP_AUDIO_TRANSCRIPTION_ENABLED === 'true';
@@ -263,7 +264,7 @@ client.on('message', async (mensagem) => {
     }
 
     // Lista vazia também bloqueia: autorização é sempre obrigatória.
-    if (!permitidos.includes(remetente)) {
+    if (!permitidos.includes(normalizarNumeroAutorizacao(remetente))) {
       log(`mensagem ignorada: número não autorizado (${remetente})`);
       return;
     }

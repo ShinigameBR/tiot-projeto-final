@@ -1,3 +1,5 @@
+import { normalizarNumeroAutorizacao } from '../../shared/normalizacao-whatsapp.js';
+
 /**
  * Camada de seguranca do agente.
  *
@@ -8,8 +10,6 @@
  */
 const AFIRMATIVAS = ['sim', 's', 'confirmo', 'confirmar', 'pode', 'ok', 'okay', 'manda', 'autorizo', '1'];
 const NEGATIVAS = ['nao', 'n', 'cancela', 'cancelar', 'aborta', 'abortar', 'deixa', '0'];
-
-const apenasDigitos = (valor) => String(valor ?? '').replace(/\D/g, '');
 
 export function criarSeguranca({
   numerosPermitidos = [],
@@ -24,8 +24,8 @@ export function criarSeguranca({
   return {
     /** Lista vazia = ninguem autorizado (padrao seguro). */
     numeroAutorizado(numero) {
-      const alvo = apenasDigitos(numero);
-      const permitidos = numerosPermitidos.map(apenasDigitos);
+      const alvo = normalizarNumeroAutorizacao(numero);
+      const permitidos = numerosPermitidos.map(normalizarNumeroAutorizacao);
       if (permitidos.length === 0) {
         if (!avisouListaVazia) {
           log('ATENCAO: WHATSAPP_ALLOWED_NUMBERS esta vazio — todas as mensagens serao recusadas.');
@@ -38,7 +38,7 @@ export function criarSeguranca({
 
     /** Retorna { permitido, restantes } controlando mensagens por minuto. */
     verificarRateLimit(numero) {
-      const chave = apenasDigitos(numero);
+      const chave = normalizarNumeroAutorizacao(numero);
       const agora = Date.now();
       const recentes = (janelas.get(chave) || []).filter((t) => agora - t < 60_000);
       if (recentes.length >= rateLimitPorMinuto) {
@@ -51,7 +51,7 @@ export function criarSeguranca({
     },
 
     registrarPendente(numero, { resumo, executar }) {
-      const chave = apenasDigitos(numero);
+      const chave = normalizarNumeroAutorizacao(numero);
       const pendente = {
         resumo,
         executar,
@@ -63,7 +63,7 @@ export function criarSeguranca({
     },
 
     obterPendente(numero) {
-      const chave = apenasDigitos(numero);
+      const chave = normalizarNumeroAutorizacao(numero);
       const pendente = pendentes.get(chave);
       if (!pendente) return null;
       if (Date.now() > pendente.expiraEm) {
@@ -74,7 +74,7 @@ export function criarSeguranca({
     },
 
     limparPendente(numero) {
-      pendentes.delete(apenasDigitos(numero));
+      pendentes.delete(normalizarNumeroAutorizacao(numero));
     },
 
     classificarResposta(texto) {
@@ -92,3 +92,4 @@ export function criarSeguranca({
     ttlMinutos: Math.round(ttlConfirmacaoMs / 60000),
   };
 }
+

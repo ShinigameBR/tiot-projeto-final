@@ -82,7 +82,7 @@ Preencha `.env` com:
 - `MQTT_PASS` — a mesma senha gravada em `mosquitto/config/passwd`;
 - `LLM_API_KEY` — chave do provedor compatível com OpenAI. O exemplo usa
   `LLM_MODEL=openai/gpt-oss-20b`, compatível com chamadas das ferramentas do agente;
-- `WHATSAPP_ALLOWED_NUMBERS` — números autorizados (DDI+DDD+número, só dígitos), separados por vírgula;
+- `WHATSAPP_ALLOWED_NUMBERS` — números autorizados (DDI+DDD+número, só dígitos), separados por vírgula. No Brasil, a comparação reconhece o JID legado de celular sem o nono dígito;
 - `WHATSAPP_ALERT_NUMBER` — destino dos alertas automáticos e dos avisos de limite de segurança do simulador;
 - `HA_TOKEN` — token de longa duração do Home Assistant, necessário para `consultar_historico`.
 
