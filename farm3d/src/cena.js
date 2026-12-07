@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Sky } from 'three/addons/objects/Sky.js';
 import { LAYOUT_FAZENDA } from './domain/farm-layout.js';
 
 /**
@@ -79,6 +80,7 @@ export class Fazenda3D {
     this.criarCeu();
     this.criarLuzes();
     this.criarTerreno();
+    this.criarCercas();
     this.criarEstufa();
     this.criarCanteiros();
     this.criarExaustor();
@@ -88,6 +90,7 @@ export class Fazenda3D {
     this.criarLago();
     this.criarPaineisSolares();
     this.criarArvores();
+    this.criarAmbienteExtra();
 
     this.controls.target.set(0, 1.1, 0);
     this.controls.update();
@@ -141,76 +144,87 @@ export class Fazenda3D {
   }
 
   criarCeu() {
-    const geometria = new THREE.SphereGeometry(260, 32, 16);
-    this.materialCeu = new THREE.ShaderMaterial({
-      uniforms: {
-        topo: { value: CORES.ceuFrio.clone() },
-        base: { value: CORES.baseCeuFrio.clone() },
-        offset: { value: 30 },
-        exponent: { value: 0.7 },
-      },
-      vertexShader: /* glsl */ `
-        varying vec3 vPosicaoMundo;
-        void main() {
-          vec4 mundo = modelMatrix * vec4(position, 1.0);
-          vPosicaoMundo = mundo.xyz;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform vec3 topo;
-        uniform vec3 base;
-        uniform float offset;
-        uniform float exponent;
-        varying vec3 vPosicaoMundo;
-        void main() {
-          float h = normalize(vPosicaoMundo + vec3(0.0, offset, 0.0)).y;
-          float mistura = pow(max(h, 0.0), exponent);
-          gl_FragColor = vec4(mix(base, topo, mistura), 1.0);
-        }
-      `,
-      side: THREE.BackSide,
-      depthWrite: false,
-    });
-    this.cena.add(new THREE.Mesh(geometria, this.materialCeu));
+    // Skybox procedural (Three.js Sky) para horizonte/atmosfera realista.
+    this.sky = new Sky();
+    this.sky.scale.setScalar(450);
+    this.cena.add(this.sky);
+    const skyUniforms = this.sky.material.uniforms;
+    skyUniforms['turbidity'].value = 6;
+    skyUniforms['rayleigh'].value = 1.6;
+    skyUniforms['mieCoefficient'].value = 0.0045;
+    skyUniforms['mieDirectionalG'].value = 0.8;
+
+    this.solSky = new THREE.Vector3();
+    this.atualizarSky(0.35, false);
 
     // Nuvens simples para dar profundidade ao cenário.
     this.nuvens = new THREE.Group();
-    const matNuvem = new THREE.MeshStandardMaterial({ color: 0xf4f8f2, roughness: 1, transparent: true, opacity: 0.82 });
+    this.materialNuvem = new THREE.MeshStandardMaterial({ color: 0xf4f8f2, roughness: 1, transparent: true, opacity: 0.82 });
     const configs = [
-      [-28, 22, -42, 1.0], [10, 24, -55, 1.3], [42, 20, -30, 0.9], [-52, 26, -10, 1.1], [58, 23, -58, 1.4],
+      [-28, 22, -42, 1.0], [10, 24, -55, 1.3], [42, 20, -30, 0.9], [-52, 26, -10, 1.1], [58, 23, -58, 1.4], [-5, 20, -68, 1.2],
     ];
     for (const [x, y, z, s] of configs) {
       const nuvem = new THREE.Group();
       for (const [dx, dy, dz, rx, ry, rz] of [[0,0,0,2.8,1.2,1.8], [2.2,0.2,0.4,2.1,1,1.5], [-2.4,0.1,-0.2,2.2,0.95,1.4], [0.8,-0.2,1.1,1.6,0.8,1.2]]) {
-        const parte = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), matNuvem);
+        const parte = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), this.materialNuvem);
         parte.scale.set(rx, ry, rz);
         parte.position.set(dx, dy, dz);
+        parte.castShadow = false;
         nuvem.add(parte);
       }
       nuvem.position.set(x, y, z);
       nuvem.scale.setScalar(s);
+      nuvem.userData = { baseX: x, fase: Math.random() * Math.PI * 2, vel: 0.15 + Math.random() * 0.08 };
       this.nuvens.add(nuvem);
     }
     this.cena.add(this.nuvens);
   }
 
+  atualizarSky(calor, offline) {
+    if (!this.sky) return;
+    const phi = THREE.MathUtils.degToRad(88 - (1 - limitar(calor, 0, 1)) * 35); // mais calor = sol mais alto/duro
+    const theta = THREE.MathUtils.degToRad(210);
+    this.solSky.setFromSphericalCoords(1, phi, theta);
+    const u = this.sky.material.uniforms;
+    u['sunPosition'].value.copy(this.solSky);
+    u['rayleigh'].value = offline ? 0.6 : 1.4 + calor * 0.4;
+    u['turbidity'].value = offline ? 2 : 5 + calor * 6;
+    u['mieCoefficient'].value = offline ? 0.002 : 0.004 + calor * 0.004;
+  }
+
   criarLuzes() {
-    this.hemisferio = new THREE.HemisphereLight(0xcfe3ff, 0x62744a, 0.65);
+    this.hemisferio = new THREE.HemisphereLight(0xd7ecff, 0x5f7a4a, 0.72);
     this.cena.add(this.hemisferio);
 
-    this.sol = new THREE.DirectionalLight(0xfff3e0, 1.15);
+    this.sol = new THREE.DirectionalLight(0xfff3e0, 1.2);
     this.sol.position.set(20, 26, 14);
     this.sol.castShadow = true;
     this.sol.shadow.mapSize.set(2048, 2048);
     this.sol.shadow.camera.near = 1;
-    this.sol.shadow.camera.far = 90;
-    this.sol.shadow.camera.left = -28;
-    this.sol.shadow.camera.right = 28;
-    this.sol.shadow.camera.top = 28;
-    this.sol.shadow.camera.bottom = -28;
+    this.sol.shadow.camera.far = 100;
+    this.sol.shadow.camera.left = -32;
+    this.sol.shadow.camera.right = 32;
+    this.sol.shadow.camera.top = 32;
+    this.sol.shadow.camera.bottom = -32;
     this.sol.shadow.bias = -0.0008;
     this.cena.add(this.sol);
+
+    // Sol visível (reage a calor/cenário)
+    const solGeo = new THREE.SphereGeometry(2.2, 20, 16);
+    const solMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.95 });
+    this.solMesh = new THREE.Mesh(solGeo, solMat);
+    this.solMesh.position.copy(this.sol.position).multiplyScalar(2.2);
+    this.cena.add(this.solMesh);
+
+    const haloGeo = new THREE.SphereGeometry(3.4, 20, 16);
+    this.haloMat = new THREE.MeshBasicMaterial({ color: 0xffd37a, transparent: true, opacity: 0.18 });
+    this.haloSol = new THREE.Mesh(haloGeo, this.haloMat);
+    this.haloSol.position.copy(this.solMesh.position);
+    this.cena.add(this.haloSol);
+
+    this.luzQuente = new THREE.PointLight(0xffb36b, 0, 120, 2);
+    this.luzQuente.position.set(0, 8, 0);
+    this.cena.add(this.luzQuente);
   }
 
   // -------------------------------------------------------------------------
@@ -235,33 +249,154 @@ export class Fazenda3D {
     caminho.position.set(...LAYOUT_FAZENDA.terreno.caminho.posicao);
     caminho.receiveShadow = true;
     this.cena.add(caminho);
+
+    // Canteiro de flores decorativo (vida/ambiente)
+    this.flores = new THREE.Group();
+    const coresFlores = [0xf2c94c, 0xf299a3, 0xffffff, 0xffb36b];
+    for (let i = 0; i < 28; i++) {
+      const flor = new THREE.Group();
+      const haste = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.35, 5), materialSolido(0x5f8f3a));
+      haste.position.y = 0.18;
+      flor.add(haste);
+      const petalas = new THREE.Mesh(new THREE.CircleGeometry(0.07, 7), materialSolido(coresFlores[i % coresFlores.length], { roughness: 0.8 }));
+      petalas.rotation.x = -Math.PI / 2 + (Math.random() - 0.5) * 0.4;
+      petalas.position.y = 0.36;
+      flor.add(petalas);
+      const miolo = new THREE.Mesh(new THREE.CircleGeometry(0.025, 8), materialSolido(0xf6d365));
+      miolo.rotation.x = petalas.rotation.x;
+      miolo.position.y = 0.365;
+      flor.add(miolo);
+      flor.position.set(-8 + (i % 7) * 2.6 + (Math.random() - 0.5) * 0.8, 0, 4.8 + Math.floor(i / 7) * 0.9 + (Math.random() - 0.5) * 0.5);
+      flor.userData = { fase: Math.random() * Math.PI * 2, baseY: flor.position.y };
+      this.flores.add(flor);
+    }
+    this.cena.add(this.flores);
   }
 
   criarArvores() {
     const posicoes = LAYOUT_FAZENDA.terreno.arvores;
+    this.arvores = [];
 
     for (const [indice, [x, z]] of posicoes.entries()) {
       const arvore = new THREE.Group();
       arvore.userData.assetId = `arvore-${String(indice + 1).padStart(2, '0')}`;
       const tronco = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16, 0.24, 1.6, 7),
+        new THREE.CylinderGeometry(0.16, 0.24, 1.7, 7),
         materialSolido(0x6b4a2f),
       );
-      tronco.position.y = 0.8;
+      tronco.position.y = 0.85;
       tronco.castShadow = true;
+      tronco.receiveShadow = true;
 
-      const copa = new THREE.Mesh(
-        new THREE.ConeGeometry(1.35, 3.4, 9),
-        materialSolido(0x406b32, { roughness: 1 }),
-      );
-      copa.position.y = 3;
-      copa.castShadow = true;
+      const matCopa = materialSolido(0x4a7a3a, { roughness: 1 });
+      const copa1 = new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 0), matCopa);
+      copa1.position.y = 2.6;
+      copa1.scale.set(1, 0.95, 1);
+      copa1.castShadow = true;
+      const copa2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.95, 0), matCopa);
+      copa2.position.set(0.35, 3.35, -0.2);
+      copa2.castShadow = true;
+      const copa3 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.8, 0), matCopa);
+      copa3.position.set(-0.45, 3.15, 0.35);
+      copa3.castShadow = true;
 
-      arvore.add(tronco, copa);
+      arvore.add(tronco, copa1, copa2, copa3);
       arvore.position.set(x, 0, z);
       arvore.rotation.y = Math.random() * Math.PI;
+      arvore.userData = { ...arvore.userData, fase: Math.random() * Math.PI * 2, baseRotZ: 0, baseScale: 0.9 + Math.random() * 0.25 };
+      arvore.scale.setScalar(arvore.userData.baseScale);
       this.cena.add(arvore);
+      this.arvores.push(arvore);
     }
+  }
+
+  criarCercas() {
+    this.cercas = new THREE.Group();
+    const madeira = materialSolido(0x8a6848, { roughness: 0.95 });
+    const madeiraEscura = materialSolido(0x6f5238, { roughness: 0.95 });
+
+    const criarPoste = (x, z) => {
+      const poste = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.1, 0.16), madeiraEscura);
+      poste.position.set(x, 0.55, z);
+      poste.castShadow = true;
+      poste.receiveShadow = true;
+      this.cercas.add(poste);
+    };
+    const criarTrilho = (x1, z1, x2, z2, y) => {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const comp = Math.hypot(dx, dz);
+      const trilho = new THREE.Mesh(new THREE.BoxGeometry(comp, 0.1, 0.08), madeira);
+      trilho.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
+      trilho.rotation.y = Math.atan2(dz, dx);
+      trilho.castShadow = true;
+      trilho.receiveShadow = true;
+      this.cercas.add(trilho);
+    };
+    const criarSegmentoCerca = (x1, z1, x2, z2, postes = 5) => {
+      for (let i = 0; i <= postes; i++) {
+        const t = i / postes;
+        criarPoste(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t);
+      }
+      for (const y of [0.45, 0.8]) criarTrilho(x1, z1, x2, z2, y);
+    };
+
+    // Cerca do pasto/rebanho (aberta em direção à área interna)
+    criarSegmentoCerca(-15.5, 5.5, -6.5, 5.5, 5);
+    criarSegmentoCerca(-15.5, -5.5, -6.5, -5.5, 5);
+    criarSegmentoCerca(-15.5, -5.5, -15.5, 5.5, 6);
+    criarSegmentoCerca(-6.5, -5.5, -6.5, -1.2, 3);
+    criarSegmentoCerca(-6.5, 1.2, -6.5, 5.5, 3);
+
+    // Cerca menor ao redor do lago
+    criarSegmentoCerca(6.2, 5.6, 15.2, 5.6, 5);
+    criarSegmentoCerca(6.2, -1.2, 15.2, -1.2, 5);
+    criarSegmentoCerca(15.2, -1.2, 15.2, 5.6, 4);
+    criarSegmentoCerca(6.2, -1.2, 6.2, 1.2, 2);
+    criarSegmentoCerca(6.2, 3.0, 6.2, 5.6, 2);
+
+    this.cena.add(this.cercas);
+  }
+
+  criarAmbienteExtra() {
+    // Catavento simples (reage ao estado do exaustor/vento)
+    this.catavento = new THREE.Group();
+    const mastro = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.6, 8), materialSolido(0x9a9a9a, { metalness: 0.3, roughness: 0.6 }));
+    mastro.position.y = 1.3;
+    mastro.castShadow = true;
+    this.catavento.add(mastro);
+    this.rotorCatavento = new THREE.Group();
+    this.rotorCatavento.position.set(0, 2.5, 0.12);
+    const cubo = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), materialSolido(0xcfd6db, { metalness: 0.4, roughness: 0.4 }));
+    this.rotorCatavento.add(cubo);
+    for (let i = 0; i < 4; i++) {
+      const pa = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.18, 0.03), materialSolido(i % 2 ? 0xf2eee8 : 0xd96c5a, { roughness: 0.7 }));
+      pa.position.x = 0.42;
+      const g = new THREE.Group();
+      g.rotation.z = (Math.PI / 2) * i;
+      g.add(pa);
+      this.rotorCatavento.add(g);
+    }
+    this.catavento.add(this.rotorCatavento);
+    this.catavento.position.set(6.2, 0, -10.5);
+    this.cena.add(this.catavento);
+
+    // Pássaros simples orbitando (ambiente vivo)
+    this.passaros = new THREE.Group();
+    const matPassaro = materialSolido(0x2f3a3a, { roughness: 0.8 });
+    for (let i = 0; i < 5; i++) {
+      const p = new THREE.Group();
+      const corpo = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), matPassaro);
+      corpo.scale.set(1.4, 0.7, 0.8);
+      p.add(corpo);
+      const asaGeo = new THREE.BoxGeometry(0.34, 0.02, 0.1);
+      const asaE = new THREE.Mesh(asaGeo, matPassaro); asaE.position.set(0, 0, -0.12);
+      const asaD = new THREE.Mesh(asaGeo, matPassaro); asaD.position.set(0, 0, 0.12);
+      p.add(asaE, asaD);
+      p.userData = { fase: (i / 5) * Math.PI * 2, raio: 10 + i * 1.8, altura: 8 + (i % 3) * 0.8, vel: 0.25 + i * 0.03, asaE, asaD };
+      this.passaros.add(p);
+    }
+    this.cena.add(this.passaros);
   }
 
   // -------------------------------------------------------------------------
@@ -550,6 +685,7 @@ export class Fazenda3D {
     const focinho = materialSolido(0xd99a8c, { roughness: 0.9 });
     const perna = materialSolido(0x51463c, { roughness: 0.95 });
 
+    this.vacas = [];
     const criarVaca = (bovino) => {
       const vaca = new THREE.Group();
       vaca.userData.assetId = bovino.id;
@@ -576,29 +712,32 @@ export class Fazenda3D {
         }
       }
 
-      const cabeca = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), pelagem);
+      const cabeca = new THREE.Group();
       cabeca.position.set(1.0, 1.35, 0);
-      cabeca.castShadow = true;
-      vaca.add(cabeca);
+      const cabecaMesh = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), pelagem);
+      cabecaMesh.castShadow = true;
+      cabeca.add(cabecaMesh);
       const focinhoMesh = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 8), focinho);
       focinhoMesh.scale.set(1.1, 0.7, 0.8);
-      focinhoMesh.position.set(1.26, 1.22, 0);
-      vaca.add(focinhoMesh);
-
+      focinhoMesh.position.set(0.26, -0.13, 0);
+      cabeca.add(focinhoMesh);
       for (const ez of [-0.15, 0.15]) {
         const olho = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), manchas);
-        olho.position.set(1.18, 1.43, ez);
-        vaca.add(olho);
+        olho.position.set(0.18, 0.08, ez);
+        cabeca.add(olho);
         const orelha = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), pelagem);
         orelha.scale.set(1.5, 0.45, 0.7);
-        orelha.position.set(0.85, 1.52, ez * 2.3);
-        vaca.add(orelha);
+        orelha.position.set(-0.15, 0.17, ez * 2.3);
+        cabeca.add(orelha);
       }
+      vaca.add(cabeca);
 
       vaca.position.set(...bovino.posicao);
       vaca.scale.setScalar(bovino.escala);
       vaca.rotation.y = bovino.rotacao;
+      vaca.userData = { ...vaca.userData, fase: Math.random() * Math.PI * 2, baseY: bovino.posicao[1], cabeca };
       this.rebanho.add(vaca);
+      this.vacas.push(vaca);
     };
 
     for (const bovino of LAYOUT_FAZENDA.setores.pastagem.bovinos) criarVaca(bovino);
@@ -768,11 +907,18 @@ export class Fazenda3D {
 
   /** Normaliza 0..1 com base em faixas agronomicas. */
   normalizarSolo() {
-    return limitar((this.estado.umidadeSolo - 8) / 62, 0, 1);
+    const base = limitar((this.estado.umidadeSolo - 8) / 62, 0, 1);
+    const cenario = String(this.estado.cenario || 'normal');
+    if (cenario === 'seca') return Math.min(base, 0.18);
+    return base;
   }
 
   normalizarCalor() {
-    return limitar((this.estado.temperatura - 14) / 24, 0, 1);
+    const base = limitar((this.estado.temperatura - 14) / 24, 0, 1);
+    const cenario = String(this.estado.cenario || 'normal');
+    if (cenario === 'onda_calor') return Math.max(base, 0.88);
+    if (cenario === 'falha_sensor') return base * 0.6;
+    return base;
   }
 
   animar(dt) {
@@ -789,33 +935,104 @@ export class Fazenda3D {
 
     const offline = !this.estado.online;
     const fatorOffline = offline ? 0.45 : 1;
+    const ventoBase = this.estado.exaustor ? 0.22 : 0.06;
 
-    // Ceu e sol
-    const topo = this.materialCeu.uniforms.topo.value;
-    topo.lerpColors(CORES.ceuFrio, CORES.ceuQuente, this.suave.calor);
-    if (offline) topo.lerp(CORES.cinza, 0.55);
+    // Céu/skybox e sol (reagem ao calor e ao estado online)
+    this.atualizarSky(this.suave.calor, offline);
+    const corNeblina = new THREE.Color().lerpColors(CORES.baseCeuFrio, CORES.baseCeuQuente, this.suave.calor);
+    if (offline) corNeblina.lerp(CORES.cinza, 0.45);
+    this.cena.fog.color.copy(corNeblina);
+    if (this.cena.background && this.cena.background.isColor) this.cena.background.copy(corNeblina);
 
-    const baseCeu = this.materialCeu.uniforms.base.value;
-    baseCeu.lerpColors(CORES.baseCeuFrio, CORES.baseCeuQuente, this.suave.calor);
-
-    this.cena.fog.color.copy(baseCeu);
-    this.sol.intensity = (0.85 + this.suave.calor * 1.25) * fatorOffline;
+    const posSol = this.solSky ? this.solSky.clone().multiplyScalar(70) : new THREE.Vector3(20, 26, 14);
+    this.sol.position.copy(posSol);
+    this.sol.intensity = (0.95 + this.suave.calor * 1.3) * fatorOffline;
     this.sol.color.copy(CORES.solNeutro).lerp(CORES.solQuente, this.suave.calor);
-    this.hemisferio.intensity = 0.62 * fatorOffline;
+    this.hemisferio.intensity = (0.58 + (1 - this.suave.calor) * 0.18) * fatorOffline;
+    this.hemisferio.color.setHex(offline ? 0x9aa7b0 : 0xd7ecff);
+    this.hemisferio.groundColor.setHex(offline ? 0x5b6358 : 0x5f7a4a);
+    if (this.solMesh) {
+      this.solMesh.position.copy(posSol);
+      this.solMesh.material.color.copy(CORES.solNeutro).lerp(CORES.solQuente, this.suave.calor);
+      this.solMesh.material.opacity = offline ? 0.25 : 0.95;
+      this.solMesh.scale.setScalar(1 + this.suave.calor * 0.18);
+    }
+    if (this.haloSol) {
+      this.haloSol.position.copy(posSol);
+      this.haloSol.material.opacity = (offline ? 0.04 : 0.12 + this.suave.calor * 0.12);
+      this.haloSol.scale.setScalar(1 + Math.sin(t * 0.8) * 0.03 + this.suave.calor * 0.15);
+    }
+    if (this.luzQuente) this.luzQuente.intensity = this.suave.calor * 1.2 * fatorOffline;
+
+    // Nuvens: movimento lento
+    if (this.nuvens) {
+      this.nuvens.children.forEach((nuvem, i) => {
+        const d = nuvem.userData || {};
+        nuvem.position.x = (d.baseX ?? nuvem.position.x) + Math.sin(t * (d.vel || 0.2) + (d.fase || 0)) * 2.2;
+        nuvem.position.y += Math.sin(t * 0.3 + i) * 0.0008;
+      });
+      if (this.materialNuvem) this.materialNuvem.opacity = offline ? 0.55 : 0.82;
+    }
 
     // Solo
     this.materialSolo.color.copy(CORES.terraSeca).lerp(CORES.terraUmida, this.suave.solo);
     this.materialTerreno.color.copy(CORES.gramaSeca).lerp(CORES.gramaViva, 0.25 + this.suave.solo * 0.75);
 
-    // Plantas: murcham com solo seco, balancam com o vento do exaustor
+    // Plantas: murcham com solo seco, balançam com o vento do exaustor
     const vigor = 0.55 + this.suave.solo * 0.45;
     const vento = this.estado.exaustor ? 0.13 : 0.035;
 
     for (const planta of this.plantas) {
       const { fase, inclinacao, materialFolha } = planta.userData;
       planta.scale.y = 0.72 + vigor * 0.38;
-      planta.rotation.z = (1 - this.suave.solo) * 0.32 * inclinacao + Math.sin(t * 1.6 + fase) * vento;
+      planta.rotation.z = (1 - this.suave.solo) * 0.32 * inclinacao + Math.sin(t * (1.4 + ventoBase * 2) + fase) * (vento + ventoBase * 0.35);
       materialFolha.color.copy(CORES.folhaSeca).lerp(CORES.folhaViva, this.suave.solo);
+    }
+
+    // Flores decorativas balançam levemente
+    if (this.flores) {
+      this.flores.children.forEach((flor) => {
+        flor.rotation.z = Math.sin(t * 1.2 + (flor.userData.fase || 0)) * (0.04 + ventoBase * 0.18);
+        flor.rotation.x = Math.cos(t * 0.9 + (flor.userData.fase || 0)) * 0.03;
+      });
+    }
+
+    // Árvores balançam com vento/cenário
+    if (this.arvores) {
+      for (const arvore of this.arvores) {
+        const f = arvore.userData.fase || 0;
+        arvore.rotation.z = Math.sin(t * 0.7 + f) * (0.012 + ventoBase * 0.05);
+        arvore.rotation.x = Math.cos(t * 0.5 + f) * (0.008 + ventoBase * 0.03);
+      }
+    }
+
+    // Catavento gira conforme "vento" (exaustor/atividade)
+    if (this.rotorCatavento) {
+      this.rotorCatavento.rotation.z += dt * (0.8 + (this.estado.exaustor ? 8 : 1.8) + ventoBase * 2);
+      this.catavento.rotation.y = Math.sin(t * 0.25) * 0.2;
+    }
+
+    // Pássaros orbitando
+    if (this.passaros) {
+      this.passaros.children.forEach((p) => {
+        const d = p.userData;
+        const a = t * d.vel + d.fase;
+        p.position.set(Math.cos(a) * d.raio, d.altura + Math.sin(t * 1.2 + d.fase) * 0.35, Math.sin(a) * d.raio * 0.55);
+        p.rotation.y = -a + Math.PI / 2;
+        const flap = Math.sin(t * 6 + d.fase) * 0.45;
+        d.asaE.rotation.x = flap;
+        d.asaD.rotation.x = -flap;
+      });
+    }
+
+    // Rebanho: leve respiração/movimento de cabeça
+    if (this.vacas) {
+      for (const vaca of this.vacas) {
+        const d = vaca.userData;
+        vaca.position.y = (d.baseY || 0) + Math.sin(t * 1.2 + d.fase) * 0.015;
+        if (d.cabeca) d.cabeca.rotation.y = Math.sin(t * 0.7 + d.fase) * 0.18;
+        if (d.cabeca) d.cabeca.rotation.x = Math.sin(t * 0.9 + d.fase) * 0.04;
+      }
     }
 
     // Exaustor
@@ -859,8 +1076,16 @@ export class Fazenda3D {
       this.lago.materialAgua.opacity = 0.68 + oxigenio * 0.25;
       this.lago.agua.position.y = 0.36 + limitar((Number(this.estado.nivelAgua) || 142) / 500, 0, 1) * 0.28;
       for (const peixe of this.peixes) {
-        peixe.position.y = this.lago.agua.position.y + 0.12 + Math.sin(t * 1.3 + peixe.userData.fase) * 0.035;
-        peixe.rotation.y = Math.sin(t * 0.45 + peixe.userData.fase) * 0.2;
+        const f = peixe.userData.fase || 0;
+        const raioX = 2.2 + (f % 1) * 0.5;
+        const raioZ = 1.2 + ((f * 0.3) % 0.6);
+        const ang = t * (0.35 + (f % 0.2)) + f;
+        peixe.position.x = Math.cos(ang) * raioX - 0.2;
+        peixe.position.z = Math.sin(ang) * raioZ;
+        peixe.position.y = this.lago.agua.position.y + 0.12 + Math.sin(t * 1.6 + f) * 0.04;
+        peixe.rotation.y = -ang + Math.PI;
+        // leve nado da cauda
+        if (peixe.children[1]) peixe.children[1].rotation.y = Math.sin(t * 8 + f) * 0.35;
       }
       this.lago.bolhas.visible = Boolean(this.estado.aerador_lago);
       if (this.lago.bolhas.visible) {
