@@ -342,18 +342,18 @@ export class Fazenda3D {
     };
 
     // Cerca do pasto/rebanho (aberta em direção à área interna)
-    criarSegmentoCerca(-15.5, 5.5, -6.5, 5.5, 5);
-    criarSegmentoCerca(-15.5, -5.5, -6.5, -5.5, 5);
+    criarSegmentoCerca(-15.5, 5.5, -7.8, 5.5, 5);
+    criarSegmentoCerca(-15.5, -5.5, -7.8, -5.5, 5);
     criarSegmentoCerca(-15.5, -5.5, -15.5, 5.5, 6);
-    criarSegmentoCerca(-6.5, -5.5, -6.5, -1.2, 3);
-    criarSegmentoCerca(-6.5, 1.2, -6.5, 5.5, 3);
+    criarSegmentoCerca(-7.8, -5.5, -7.8, -1.2, 3);
+    criarSegmentoCerca(-7.8, 1.2, -7.8, 5.5, 3);
 
-    // Cerca menor ao redor do lago
-    criarSegmentoCerca(6.2, 5.6, 15.2, 5.6, 5);
-    criarSegmentoCerca(6.2, -1.2, 15.2, -1.2, 5);
-    criarSegmentoCerca(15.2, -1.2, 15.2, 5.6, 4);
-    criarSegmentoCerca(6.2, -1.2, 6.2, 1.2, 2);
-    criarSegmentoCerca(6.2, 3.0, 6.2, 5.6, 2);
+    // Cerca menor ao redor do lago (afastada da estufa)
+    criarSegmentoCerca(7.8, 5.7, 16.6, 5.7, 5);
+    criarSegmentoCerca(7.8, -1.3, 16.6, -1.3, 5);
+    criarSegmentoCerca(16.6, -1.3, 16.6, 5.7, 4);
+    criarSegmentoCerca(7.8, -1.3, 7.8, 1.2, 2);
+    criarSegmentoCerca(7.8, 3.1, 7.8, 5.7, 2);
 
     this.cena.add(this.cercas);
   }

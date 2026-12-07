@@ -16,15 +16,26 @@ export function criarFarmStore(estadoInicial = criarEstadoInicial()) {
     },
     dispatch(parcial) {
       const aceito = normalizarTelemetria(parcial);
-      if (Object.keys(aceito).length === 0) return {};
-      estado = Object.freeze({
-        ...estado,
-        ...aceito,
-        ...(Object.hasOwn(aceito, 'ajustesAtivos')
-          ? { ajustesAtivos: Object.freeze({ ...aceito.ajustesAtivos }) }
-          : {}),
-      });
-      return aceito;
+      const alteracoes = {};
+      for (const [chave, valor] of Object.entries(aceito)) {
+        if (chave === 'ajustesAtivos') {
+          const atual = estado.ajustesAtivos || {};
+          const proximo = valor || {};
+          const chaves = new Set([...Object.keys(atual), ...Object.keys(proximo)]);
+          let igual = Object.keys(atual).length === Object.keys(proximo).length;
+          if (igual) {
+            for (const c of chaves) {
+              if (atual[c] !== proximo[c]) { igual = false; break; }
+            }
+          }
+          if (!igual) alteracoes.ajustesAtivos = Object.freeze({ ...proximo });
+          continue;
+        }
+        if (!Object.is(estado[chave], valor)) alteracoes[chave] = valor;
+      }
+      if (Object.keys(alteracoes).length === 0) return {};
+      estado = Object.freeze({ ...estado, ...alteracoes });
+      return alteracoes;
     },
   });
 }

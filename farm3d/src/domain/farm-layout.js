@@ -49,7 +49,7 @@ export const LAYOUT_FAZENDA = congelarRecursivo({
     },
     lago: {
       id: 'lago-01',
-      posicao: [10.7, 0, 2.2],
+      posicao: [12.2, 0, 2.2],
       dimensoes: { margem: [7.6, 0.44, 5.5], agua: [7.05, 0.18, 4.95] },
     },
     energia: {
