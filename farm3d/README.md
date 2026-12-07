@@ -23,7 +23,9 @@ Se a fazendinha indicar MQTT offline, confira a URL e as credenciais no `farm3d/
 
 ## Painéis da interface
 
-Por padrão, os painéis ficam na disposição atual da fazendinha. Use **Permitir arrastar painéis** para ativar o modo flutuante e mover Estufa e canteiro, Outros domínios e Ações e estado dos equipamentos pelo título. O modo pode ser desativado para voltar à disposição padrão; posições e preferência ficam salvas neste navegador.
+Os cartões de temperatura, umidade do ar, umidade do solo e luminosidade podem ser selecionados para trocar a métrica do gráfico. O gráfico permite filtrar 15 minutos, 1 hora ou 24 horas e mostra as amostras recebidas durante a sessão atual; recarregar a página reinicia esse histórico visual. Essa série é mantida apenas na interface e não altera os tópicos, assinaturas ou comandos MQTT.
+
+Por padrão, os painéis ficam na disposição atual da fazendinha. Use **Permitir arrastar painéis** para ativar o modo flutuante e mover Estufa e canteiro, Tendência dos sensores, Outros domínios e Equipamentos e ações pelo título. O modo pode ser desativado para voltar à disposição padrão; posições e preferência ficam salvas neste navegador.
 
 O painel de Logs começa oculto. **Mostrar logs** o exibe, e **Layout padrão** volta à disposição inicial e oculta os logs. Os eventos são mantidos em memória até 80 linhas, apenas durante a sessão atual.
 

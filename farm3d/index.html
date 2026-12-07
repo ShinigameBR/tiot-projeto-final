@@ -3,179 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#111a14" />
-    <title>Fazenda Inteligente</title>
-    <style>
-      :root {
-        /* 60% base */
-        --bg: #111a14;
-        --bg-2: #0c1410;
-        --surface: rgba(24, 36, 28, 0.9);
-        --surface-2: rgba(31, 46, 36, 0.92);
-        --border: rgba(167, 196, 151, 0.18);
-        /* 30% secondary */
-        --text: #e8f1e4;
-        --muted: #9aac96;
-        --muted-2: #7f9380;
-        /* 10% accent */
-        --accent: #8bc34a;
-        --accent-2: #b7dd7a;
-        --accent-soft: rgba(139, 195, 74, 0.14);
-        --danger: #e07a6a;
-        --warn: #f0b45c;
-      }
-      * { box-sizing: border-box; }
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
-      #app { position: fixed; inset: 0; }
-      canvas { display: block; }
-
-      .hud {
-        position: fixed; z-index: 2; inset: 0;
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(340px, 390px);
-        grid-template-rows: auto minmax(0, 1fr) auto;
-        gap: 12px; padding: 14px;
-        pointer-events: none;
-      }
-      .cartao {
-        pointer-events: auto;
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 12px 14px;
-        backdrop-filter: blur(10px);
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
-      }
-      .titulo { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent-2); margin: 0 0 9px; font-weight: 700; }
-
-      .marca { grid-column: 1; grid-row: 1; align-self: start; justify-self: start; width: fit-content; }
-      .marca h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; color: #f1f7ee; }
-      .marca .sub { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
-      .painel-opcoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-      .painel-opcoes button { padding: 6px 9px; font-size: 10px; }
-      .painel-opcoes button[aria-pressed="true"] { color: #13210f; background: var(--accent); border-color: var(--accent-2); font-weight: 700; }
-
-      .lateral {
-        grid-column: 2; grid-row: 1 / span 2;
-        align-self: stretch;
-        min-height: 0;
-        display: flex; flex-direction: column; gap: 10px;
-        overflow-y: auto; padding-right: 2px;
-        pointer-events: auto;
-      }
-      .lateral .cartao { pointer-events: auto; }
-
-      .painel-lateral.oculto { padding-bottom: 10px; }
-      .painel-lateral.oculto .conteudo-painel { display: none; }
-      .painel-lateral[hidden] { display: none !important; }
-      .cabecalho-acoes { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-      .botao-ocultar { padding: 5px 8px; white-space: nowrap; }
-
-      .leitura { display: flex; justify-content: space-between; align-items: baseline; padding: 5px 0; border-bottom: 1px solid rgba(167, 196, 151, 0.1); font-size: 12px; gap: 8px; }
-      .leitura:last-child { border-bottom: none; }
-      .valor { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 15px; white-space: nowrap; color: #f3f8f0; }
-      .unidade { font-size: 10px; color: var(--muted-2); margin-left: 2px; }
-      .valor.alerta { color: var(--warn); }
-      .valor.critico { color: #f28b82; }
-      .barra { height: 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin: 2px 0 6px; }
-      .barra > i { display: block; height: 100%; background: linear-gradient(90deg, #789a5a, var(--accent)); transition: width 0.6s ease; }
-
-      .grupo-metricas { margin-bottom: 10px; }
-      .grupo-metricas:last-child { margin-bottom: 0; }
-      .grupo-metricas h3 { font-size: 12px; margin: 0 0 4px; color: #cfdec6; font-weight: 650; }
-      .leitura.ajustado::after { content: "simulado"; color: var(--accent-2); font-size: 9px; margin-left: auto; }
-
-      .botoes { display: flex; flex-wrap: wrap; gap: 7px; }
-      button { cursor: pointer; border-radius: 9px; border: 1px solid rgba(139, 195, 74, 0.28); background: var(--accent-soft); color: var(--text); font-size: 11px; padding: 8px 9px; transition: background 0.15s ease, border-color 0.15s ease, transform .05s ease; font-family: inherit; }
-      button:hover { background: rgba(139, 195, 74, 0.22); border-color: rgba(139, 195, 74, 0.55); }
-      button:active { transform: translateY(1px); }
-      button.ativo { background: var(--accent); border-color: #b7dd7a; color: #13210f; font-weight: 700; }
-      button.perigo { border-color: rgba(224, 122, 106, 0.45); color: #f2b0a6; background: rgba(224,122,106,.08); }
-      button:disabled { opacity: 0.5; cursor: not-allowed; }
-
-      .resumo-acoes { margin: -4px 0 8px; min-height: 15px; color: var(--muted); font-size: 10px; }
-      .grupo-acao { border-top: 1px solid rgba(167, 196, 151, 0.14); padding-top: 9px; margin-top: 9px; }
-      .grupo-acao summary { cursor: pointer; color: #d7e5ce; font-size: 12px; font-weight: 650; padding: 2px 0; }
-      .lista-atuadores { display: grid; gap: 7px; margin-top: 8px; }
-      .atuador-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px 8px; padding: 8px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid rgba(167,196,151,.1); }
-      .atuador-nome { font-size: 11px; font-weight: 600; }
-      .atuador-status { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10px; white-space: nowrap; }
-      .atuador-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #718071; }
-      .atuador-status[data-state="on"] { color: #bfe08a; }
-      .atuador-status[data-state="on"]::before { background: var(--accent); box-shadow: 0 0 8px rgba(139,195,74,.8); }
-      .atuador-status[data-state="off"]::before { background: #7f8a80; }
-      .atuador-status[data-state="pending"] { color: var(--warn); }
-      .atuador-status[data-state="pending"]::before { background: var(--warn); animation: pulso .8s infinite alternate; }
-      @keyframes pulso { to { opacity: .3; } }
-      .atuador-botoes { grid-column: 1 / -1; display: flex; gap: 6px; }
-      .atuador-botoes button { flex: 1; padding: 6px; }
-
-      .voz textarea { width: 100%; min-height: 52px; resize: vertical; background: rgba(0,0,0,0.18); color: var(--text); border: 1px solid rgba(167,196,151,.2); border-radius: 8px; padding: 8px; font: inherit; font-size: 12px; }
-      .voz-status, .ajuste-status { color: var(--muted); font-size: 10px; min-height: 15px; margin: 5px 0 8px; line-height: 1.35; }
-      .ajustes { border-top: 1px solid rgba(167, 196, 151, 0.14); margin-top: 9px; padding-top: 9px; }
-      .ajustes summary { cursor: pointer; color: #d7e5ce; font-size: 12px; font-weight: 600; }
-      .ajustes-intro { color: var(--muted); font-size: 10px; line-height: 1.4; margin: 8px 0 4px; }
-      .ajuste-item { display: grid; grid-template-columns: 1fr 56px; gap: 4px 8px; align-items: center; margin: 8px 0; font-size: 10px; }
-      .ajuste-item input[type="range"] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
-      .ajuste-item output { justify-self: end; color: #d9ead3; font-variant-numeric: tabular-nums; }
-
-      .logs { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
-      .log-item { font-size: 10px; line-height: 1.35; color: #cfdacf; padding: 6px 8px; border-radius: 8px; background: rgba(0,0,0,.16); border-left: 3px solid rgba(139,195,74,.45); }
-      .log-item .log-hora { color: var(--muted-2); margin-right: 6px; font-variant-numeric: tabular-nums; }
-      .log-item.warn { border-left-color: var(--warn); }
-      .log-item.erro { border-left-color: var(--danger); color: #f2d7d3; }
-      .log-item.ok { border-left-color: var(--accent); }
-      .logs-vazio { color: var(--muted); font-size: 10px; padding: 8px 0; }
-      .hud.modo-flutuante .lateral { display: contents; }
-      .hud.modo-flutuante .painel-lateral {
-        position: fixed; z-index: 4; width: min(370px, calc(100vw - 20px));
-        max-height: calc(100vh - 88px); overflow: auto; margin: 0;
-        box-shadow: 0 18px 48px rgba(0,0,0,.48); touch-action: pan-y;
-      }
-      .hud.modo-flutuante .painel-lateral .cabecalho-acoes .titulo { cursor: grab; touch-action: none; user-select: none; }
-      .hud.modo-flutuante .painel-lateral.arrastando .cabecalho-acoes .titulo { cursor: grabbing; }
-      .hud.modo-flutuante .painel-lateral.arrastando { opacity: .96; }
-
-      .rodape { grid-column: 1 / -1; grid-row: 3; display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #9db39b; pointer-events: none; gap: 10px; }
-      .status { display: inline-flex; align-items: center; gap: 7px; pointer-events: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 7px 12px; }
-      button.status { color: var(--text); font-family: inherit; }
-      .ponto { width: 8px; height: 8px; border-radius: 50%; background: #e07a6a; box-shadow: 0 0 8px rgba(224,122,106,.8); }
-      .ponto.online { background: var(--accent); box-shadow: 0 0 8px rgba(139,195,74,.8); }
-      .ponto.instavel { background: var(--warn); box-shadow: 0 0 8px rgba(240,180,92,.8); }
-      .whatsapp-dialog[hidden] { display: none; }
-      .whatsapp-dialog { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(4, 10, 6, .78); backdrop-filter: blur(7px); pointer-events: auto; }
-      .whatsapp-card { width: min(440px, 100%); max-height: min(92vh, 760px); overflow: auto; padding: 22px; text-align: center; background: #102017; border: 1px solid rgba(183,221,122,.45); border-radius: 18px; box-shadow: 0 24px 80px rgba(0,0,0,.55); }
-      .whatsapp-card h2 { margin: 0 0 7px; font-size: 19px; }
-      .whatsapp-card p { color: var(--muted); font-size: 13px; line-height: 1.5; }
-      .whatsapp-qr { display: inline-block; max-width: 100%; margin: 10px auto; padding: 12px; overflow: auto; background: #fff; border-radius: 10px; color: #000; }
-      .whatsapp-qr:empty { display: none; }
-      .whatsapp-qr pre { margin: 0; color: #000; font: 9px/9px monospace; white-space: pre; }
-      .whatsapp-ajuda { font-size: 12px !important; }
-      .whatsapp-acoes { display: flex; justify-content: center; margin-top: 15px; }
-      .dica { text-align: right; }
-
-      @media (max-width: 980px) {
-        .hud { grid-template-columns: 1fr; grid-template-rows: auto minmax(42vh, 1fr) auto auto; }
-        .marca { grid-column: 1; grid-row: 1; }
-        .lateral { grid-column: 1; grid-row: 3; max-height: 42vh; }
-        .rodape { grid-row: 4; }
-      }
-      @media (max-width: 700px) {
-        html, body { overflow: auto; min-height: 100%; }
-        #app { position: fixed; }
-        .hud { position: absolute; display: flex; flex-direction: column; align-items: stretch; overflow-y: auto; height: 100%; gap: 8px; padding: 10px; }
-        .marca { width: 100%; }
-        .lateral { max-height: none; overflow: visible; }
-        .dica { display: none; }
-      }
-    </style>
+    <meta name="theme-color" content="#101812" />
+    <meta name="description" content="Painel de monitoramento visual da Fazenda Inteligente." />
+    <title>Fazenda Inteligente · Painel</title>
+    <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
     <div id="app"></div>
     <main class="hud">
       <header class="marca cartao">
-        <h1>Fazenda Inteligente</h1>
-        <p class="sub">Monitoramento e controle em tempo real</p>
+        <div class="marca-cabecalho">
+          <span class="marca-simbolo" aria-hidden="true">F</span>
+          <div>
+            <p class="marca-overline">PAINEL DA FAZENDA · DIGITAL TWIN</p>
+            <h1>Fazenda Inteligente</h1>
+            <p class="sub">Visão geral da operação e dos sensores</p>
+          </div>
+        </div>
         <div class="painel-opcoes" aria-label="Opções de exibição dos painéis">
           <button type="button" id="alternar-arraste" aria-pressed="false">Permitir arrastar painéis</button>
           <button type="button" id="alternar-logs" aria-pressed="false">Mostrar logs</button>
@@ -186,23 +30,77 @@
       <div class="lateral" aria-label="Painéis de monitoramento">
         <section class="cartao painel-lateral" data-painel="leituras" aria-label="Sensores da estufa">
           <div class="cabecalho-acoes">
-            <p class="titulo">Estufa e canteiro</p>
+            <div class="titulo-grupo"><p class="titulo">Estufa e canteiro</p><p class="titulo-apoio">Leituras ambientais mais recentes</p></div>
             <button class="botao-ocultar" type="button" data-alternar-painel="leituras" aria-expanded="true" aria-controls="conteudo-leituras">Ocultar</button>
           </div>
           <div class="conteudo-painel" id="conteudo-leituras">
-            <div class="leitura"><span>Temperatura</span><span><span class="valor" id="temperatura">--</span><span class="unidade">°C</span></span></div>
-            <div class="barra"><i id="barra-temperatura" style="width:0%"></i></div>
-            <div class="leitura"><span>Umidade do ar</span><span><span class="valor" id="umidade">--</span><span class="unidade">%</span></span></div>
-            <div class="barra"><i id="barra-umidade" style="width:0%"></i></div>
-            <div class="leitura"><span>Umidade do solo</span><span><span class="valor" id="umidade-solo">--</span><span class="unidade">%</span></span></div>
-            <div class="barra"><i id="barra-solo" style="width:0%"></i></div>
-            <div class="leitura"><span>Luminosidade</span><span><span class="valor" id="luminosidade">--</span><span class="unidade">lx</span></span></div>
+            <div class="sensores-grade">
+              <button class="sensor-card" type="button" data-chart-metric="temperatura" aria-pressed="true" aria-label="Selecionar gráfico de temperatura">
+                <span class="sensor-card-top"><span class="sensor-sigla">°C</span><span class="sensor-hint">ambiente</span></span>
+                <span class="sensor-label">Temperatura do ar</span>
+                <span class="sensor-reading"><span class="valor" id="temperatura">--</span><span class="unidade">°C</span></span>
+                <span class="barra"><i id="barra-temperatura" style="width:0%"></i></span>
+                <span class="sensor-card-foot"><span>Estufa</span><span>Ver tendência ↗</span></span>
+              </button>
+              <button class="sensor-card" type="button" data-chart-metric="umidade" aria-pressed="false" aria-label="Selecionar gráfico de umidade do ar">
+                <span class="sensor-card-top"><span class="sensor-sigla">RH</span><span class="sensor-hint">ambiente</span></span>
+                <span class="sensor-label">Umidade do ar</span>
+                <span class="sensor-reading"><span class="valor" id="umidade">--</span><span class="unidade">%</span></span>
+                <span class="barra"><i id="barra-umidade" style="width:0%"></i></span>
+                <span class="sensor-card-foot"><span>Estufa</span><span>Ver tendência ↗</span></span>
+              </button>
+              <button class="sensor-card" type="button" data-chart-metric="umidade_solo" aria-pressed="false" aria-label="Selecionar gráfico de umidade do solo">
+                <span class="sensor-card-top"><span class="sensor-sigla">SOIL</span><span class="sensor-hint">canteiro</span></span>
+                <span class="sensor-label">Umidade do solo</span>
+                <span class="sensor-reading"><span class="valor" id="umidade-solo">--</span><span class="unidade">%</span></span>
+                <span class="barra"><i id="barra-solo" style="width:0%"></i></span>
+                <span class="sensor-card-foot"><span>Canteiro 01</span><span>Ver tendência ↗</span></span>
+              </button>
+              <button class="sensor-card" type="button" data-chart-metric="luminosidade" aria-pressed="false" aria-label="Selecionar gráfico de luminosidade">
+                <span class="sensor-card-top"><span class="sensor-sigla">LUX</span><span class="sensor-hint">luz natural</span></span>
+                <span class="sensor-label">Luminosidade</span>
+                <span class="sensor-reading"><span class="valor" id="luminosidade">--</span><span class="unidade">lx</span></span>
+                <span class="barra"><i id="barra-luminosidade" style="width:0%"></i></span>
+                <span class="sensor-card-foot"><span>Estufa</span><span>Ver tendência ↗</span></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="cartao painel-lateral grafico-card" data-painel="graficos" aria-label="Tendência dos sensores">
+          <div class="cabecalho-acoes grafico-cabecalho">
+            <div class="titulo-grupo"><p class="titulo">Tendência dos sensores</p><p class="titulo-apoio" id="grafico-titulo">Temperatura do ar · Estufa</p></div>
+            <span class="grafico-resumo"><span id="grafico-valor">--</span><small id="grafico-unidade">°C</small></span>
+            <button class="botao-ocultar" type="button" data-alternar-painel="graficos" aria-expanded="true" aria-controls="conteudo-graficos">Ocultar</button>
+          </div>
+          <div class="conteudo-painel" id="conteudo-graficos">
+            <div class="grafico-controles">
+              <select class="grafico-selecao" id="grafico-metrica" aria-label="Métrica do gráfico">
+                <option value="temperatura">Temperatura do ar</option>
+                <option value="umidade">Umidade do ar</option>
+                <option value="umidade_solo">Umidade do solo</option>
+                <option value="luminosidade">Luminosidade</option>
+              </select>
+              <div class="intervalos" role="group" aria-label="Período do gráfico">
+                <button type="button" data-intervalo="900000" aria-pressed="true">15 min</button>
+                <button type="button" data-intervalo="3600000" aria-pressed="false">1 hora</button>
+                <button type="button" data-intervalo="86400000" aria-pressed="false">24 horas</button>
+              </div>
+            </div>
+            <div class="grafico-area">
+              <svg class="grafico-svg" id="grafico-svg" viewBox="0 0 640 190" role="img" aria-label="Gráfico de leituras recentes">
+                <defs><linearGradient id="chart-area-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#a3d65c" stop-opacity=".24"/><stop offset="100%" stop-color="#a3d65c" stop-opacity="0"/></linearGradient></defs>
+                <g id="grafico-conteudo"></g>
+              </svg>
+              <div class="grafico-vazio" id="grafico-vazio"><strong>Aguardando leituras</strong><span>O gráfico será preenchido com os dados recebidos nesta sessão.</span></div>
+            </div>
+            <div class="grafico-legenda"><span><i class="legenda-ponto"></i><span id="grafico-legenda-nome">Temperatura do ar</span></span><span>Histórico desta sessão</span></div>
           </div>
         </section>
 
         <section class="cartao painel-lateral" data-painel="dominios" aria-label="Sensores adicionais">
           <div class="cabecalho-acoes">
-            <p class="titulo">Outros domínios</p>
+            <div class="titulo-grupo"><p class="titulo">Outros domínios</p><p class="titulo-apoio">Rebanho, lago e energia</p></div>
             <button class="botao-ocultar" type="button" data-alternar-painel="dominios" aria-expanded="true" aria-controls="conteudo-dominios">Ocultar</button>
           </div>
           <div class="conteudo-painel" id="conteudo-dominios">
@@ -212,7 +110,7 @@
 
         <section class="controles cartao painel-lateral" data-painel="acoes">
           <div class="cabecalho-acoes">
-            <p class="titulo">Ações e estado dos equipamentos</p>
+            <div class="titulo-grupo"><p class="titulo">Equipamentos e ações</p><p class="titulo-apoio">Status e comandos do sistema</p></div>
             <button id="ocultar-acoes" class="botao-ocultar" type="button" data-alternar-painel="acoes" aria-expanded="true" aria-controls="conteudo-acoes" aria-label="Ocultar menu de ações">Ocultar</button>
           </div>
           <div class="conteudo-painel" id="conteudo-acoes">
@@ -273,7 +171,7 @@
       </div>
 
       <footer class="rodape">
-        <div style="display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap">
+        <div class="rodape-acoes">
           <span class="status"><span class="ponto" id="ponto-broker"></span><span id="texto-broker">conectando ao broker...</span></span>
           <button class="status" id="whatsapp-status" type="button" aria-haspopup="dialog" aria-expanded="false"><span class="ponto" id="ponto-whatsapp"></span><span id="texto-whatsapp">WhatsApp: aguardando status</span></button>
         </div>

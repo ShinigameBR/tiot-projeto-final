@@ -32,6 +32,14 @@ const el = {
   barraTemperatura: document.getElementById('barra-temperatura'),
   barraUmidade: document.getElementById('barra-umidade'),
   barraSolo: document.getElementById('barra-solo'),
+  barraLuminosidade: document.getElementById('barra-luminosidade'),
+  graficoConteudo: document.getElementById('grafico-conteudo'),
+  graficoVazio: document.getElementById('grafico-vazio'),
+  graficoMetrica: document.getElementById('grafico-metrica'),
+  graficoTitulo: document.getElementById('grafico-titulo'),
+  graficoValor: document.getElementById('grafico-valor'),
+  graficoUnidade: document.getElementById('grafico-unidade'),
+  graficoLegendaNome: document.getElementById('grafico-legenda-nome'),
   pontoBroker: document.getElementById('ponto-broker'),
   textoBroker: document.getElementById('texto-broker'),
   resumoAcoes: document.getElementById('resumo-acoes'),
@@ -54,8 +62,13 @@ const el = {
 
 const LOG_MAX = 80;
 const PREFERENCIAS_LAYOUT = 'fazenda3d:preferencias-paineis:v1';
-const nomesPaineis = ['leituras', 'dominios', 'acoes', 'logs'];
+const nomesPaineis = ['leituras', 'graficos', 'dominios', 'acoes', 'logs'];
 const paineis = new Map(nomesPaineis.map((nome) => [nome, document.querySelector(`[data-painel="${nome}"]`)]));
+const CAMPOS_GRAFICO = CAMPOS_AJUSTE.filter((campo) => ['temperatura', 'umidade', 'umidade_solo', 'luminosidade'].includes(campo.key));
+const historicoLeituras = new Map(CAMPOS_GRAFICO.map((campo) => [campo.key, []]));
+const HISTORICO_MAX = 1200;
+let campoGraficoAtual = 'temperatura';
+let intervaloGraficoMs = 15 * 60 * 1000;
 let preferenciasLayout = lerPreferenciasLayout();
 let arrasteAtual = null;
 let maiorZIndexPainel = 4;
@@ -253,6 +266,9 @@ function restaurarLayoutPadrao() {
       botao.setAttribute('aria-expanded', 'true');
     });
   }
+  document.querySelectorAll('.intervalos [data-intervalo]').forEach((botao) => {
+    botao.setAttribute('aria-pressed', String(Number(botao.dataset.intervalo) === intervaloGraficoMs));
+  });
   salvarPreferenciasLayout();
 }
 
@@ -330,6 +346,115 @@ const formatar = (valor, casas = 1) => {
 const clampPercentual = (valor, min, max) => valor === null || valor === undefined ? 0 : Math.min(100, Math.max(0, ((valor - min) / (max - min)) * 100));
 function campoAtual(campo) {
   return valorAtualDoCampo(estado, campo);
+}
+
+function registrarAmostrasGrafico(parcial) {
+  const agora = Date.now();
+  for (const campo of CAMPOS_GRAFICO) {
+    if (!Object.hasOwn(parcial, campo.stateKey) && !Object.hasOwn(parcial, 'ajustesAtivos')) continue;
+    const valor = campoAtual(campo);
+    if (valor === null || valor === undefined || !Number.isFinite(Number(valor))) continue;
+    const pontos = historicoLeituras.get(campo.key);
+    pontos.push({ tempo: agora, valor: Number(valor) });
+    if (pontos.length > HISTORICO_MAX) pontos.splice(0, pontos.length - HISTORICO_MAX);
+  }
+}
+
+function criarNoGrafico(nome, atributos = {}, texto = null) {
+  const no = document.createElementNS('http://www.w3.org/2000/svg', nome);
+  for (const [chave, valor] of Object.entries(atributos)) no.setAttribute(chave, String(valor));
+  if (texto !== null) no.textContent = texto;
+  return no;
+}
+
+function rotuloHorario(tempo, incluirData = false) {
+  return new Date(tempo).toLocaleString('pt-BR', incluirData
+    ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
+    : { hour: '2-digit', minute: '2-digit' });
+}
+
+function renderizarGrafico() {
+  if (!el.graficoConteudo) return;
+  const campo = CAMPOS_GRAFICO.find((item) => item.key === campoGraficoAtual) || CAMPOS_GRAFICO[0];
+  const valorAtual = campoAtual(campo);
+  const nomeZona = campo.zoneId === 'canteiro-1' ? 'Canteiro 01' : 'Estufa';
+  el.graficoTitulo.textContent = `${campo.label} · ${nomeZona}`;
+  el.graficoValor.textContent = formatar(valorAtual, campo.decimais);
+  el.graficoUnidade.textContent = campo.unit;
+  el.graficoLegendaNome.textContent = campo.label;
+  document.getElementById('grafico-svg')?.setAttribute('aria-label', `Gráfico de ${campo.label.toLowerCase()} nos últimos ${intervaloGraficoMs >= 24 * 60 * 60 * 1000 ? '24 horas' : intervaloGraficoMs >= 60 * 60 * 1000 ? '60 minutos' : '15 minutos'}`);
+
+  const limite = Date.now() - intervaloGraficoMs;
+  const amostras = (historicoLeituras.get(campo.key) || []).filter((ponto) => ponto.tempo >= limite);
+  const passoAmostragem = Math.max(1, Math.ceil(amostras.length / 160));
+  const pontos = amostras.filter((ponto, indice) => indice === 0 || indice === amostras.length - 1 || indice % passoAmostragem === 0);
+  el.graficoVazio.hidden = pontos.length > 0;
+  el.graficoConteudo.replaceChildren();
+
+  const largura = 640;
+  const altura = 190;
+  const margem = { esquerda: 58, direita: 18, topo: 13, base: 27 };
+  const larguraPlot = largura - margem.esquerda - margem.direita;
+  const alturaPlot = altura - margem.topo - margem.base;
+  let minimo = pontos.length ? Math.min(...pontos.map((ponto) => ponto.valor)) : 0;
+  let maximo = pontos.length ? Math.max(...pontos.map((ponto) => ponto.valor)) : 100;
+  const amplitude = maximo - minimo;
+  const folga = amplitude > 0 ? amplitude * 0.14 : Math.max(Math.abs(maximo) * 0.12, 1);
+  minimo -= folga;
+  maximo += folga;
+  if (minimo < 0 && campo.min >= 0) minimo = 0;
+  if (minimo === maximo) maximo = minimo + 1;
+
+  for (let indice = 0; indice <= 3; indice += 1) {
+    const fracao = indice / 3;
+    const y = margem.topo + alturaPlot * fracao;
+    const valorEixo = maximo - (maximo - minimo) * fracao;
+    el.graficoConteudo.append(
+      criarNoGrafico('line', { x1: margem.esquerda, x2: largura - margem.direita, y1: y, y2: y, class: 'grid-line' }),
+      criarNoGrafico('text', { x: margem.esquerda - 9, y: y + 3, 'text-anchor': 'end' }, formatar(valorEixo, campo.decimais)),
+    );
+  }
+  el.graficoConteudo.append(criarNoGrafico('line', {
+    x1: margem.esquerda, x2: largura - margem.direita,
+    y1: altura - margem.base, y2: altura - margem.base, class: 'axis-line',
+  }));
+
+  if (!pontos.length) return;
+  const primeiroTempo = pontos[0].tempo;
+  const ultimoTempo = pontos[pontos.length - 1].tempo;
+  const duracao = Math.max(1, ultimoTempo - primeiroTempo);
+  const coordenadas = pontos.map((ponto, indice) => ({
+    ...ponto,
+    x: pontos.length === 1 ? margem.esquerda + larguraPlot / 2 : margem.esquerda + ((ponto.tempo - primeiroTempo) / duracao) * larguraPlot,
+    y: margem.topo + ((maximo - ponto.valor) / (maximo - minimo)) * alturaPlot,
+    indice,
+  }));
+  const trilha = coordenadas.map((ponto, indice) => `${indice ? 'L' : 'M'}${ponto.x.toFixed(2)},${ponto.y.toFixed(2)}`).join(' ');
+  const baseY = altura - margem.base;
+  const area = `${trilha} L${coordenadas[coordenadas.length - 1].x.toFixed(2)},${baseY} L${coordenadas[0].x.toFixed(2)},${baseY} Z`;
+  el.graficoConteudo.append(
+    criarNoGrafico('path', { d: area, class: 'chart-area' }),
+    criarNoGrafico('path', { d: trilha, class: 'chart-line' }),
+  );
+  for (const ponto of coordenadas) {
+    const circulo = criarNoGrafico('circle', { cx: ponto.x, cy: ponto.y, r: pontos.length === 1 ? 4.5 : 3.2, class: 'chart-point' });
+    circulo.append(criarNoGrafico('title', {}, `${rotuloHorario(ponto.tempo, intervaloGraficoMs >= 60 * 60 * 1000)} · ${formatar(ponto.valor, campo.decimais)} ${campo.unit}`));
+    el.graficoConteudo.append(circulo);
+  }
+  el.graficoConteudo.append(
+    criarNoGrafico('text', { x: margem.esquerda, y: altura - 7, 'text-anchor': 'start' }, rotuloHorario(primeiroTempo, intervaloGraficoMs >= 24 * 60 * 60 * 1000)),
+    criarNoGrafico('text', { x: largura - margem.direita, y: altura - 7, 'text-anchor': 'end' }, rotuloHorario(ultimoTempo, intervaloGraficoMs >= 24 * 60 * 60 * 1000)),
+  );
+}
+
+function selecionarMetricaGrafico(chave) {
+  if (!CAMPOS_GRAFICO.some((campo) => campo.key === chave)) return;
+  campoGraficoAtual = chave;
+  el.graficoMetrica.value = chave;
+  document.querySelectorAll('[data-chart-metric]').forEach((botao) => {
+    botao.setAttribute('aria-pressed', String(botao.dataset.chartMetric === chave));
+  });
+  renderizarGrafico();
 }
 
 function classeAlerta(campo, valor) {
@@ -461,6 +586,7 @@ function atualizarLeituras() {
   el.barraTemperatura.style.width = `${clampPercentual(estado.temperatura, 0, 50)}%`;
   el.barraUmidade.style.width = `${clampPercentual(estado.umidade, 0, 100)}%`;
   el.barraSolo.style.width = `${clampPercentual(estado.umidadeSolo, 0, 100)}%`;
+  el.barraLuminosidade.style.width = `${clampPercentual(estado.luminosidade, 0, 120000)}%`;
 
   for (const campo of DOMINIOS.flatMap((grupo) => grupo.itens)) {
     const value = document.getElementById(`valor-${campo.key}`);
@@ -477,6 +603,7 @@ function atualizarLeituras() {
     if (!input.dataset.alterado && document.activeElement !== input) input.value = String(valorInicialAjuste(campo));
     output.textContent = `${formatar(input.value, campo.decimais)} ${campo.unit}`;
   }
+  renderizarGrafico();
 }
 
 function atualizarBotoes() {
@@ -589,8 +716,12 @@ const { publicar, fechar } = conectarMQTT({
   onWhatsAppStatus: atualizarStatusWhatsApp,
   onEstado: (parcial) => {
     const alteracoes = store.dispatch(parcial);
-    if (Object.keys(alteracoes).length === 0) return;
-    estado = store.getSnapshot();
+    if (Object.keys(alteracoes).length > 0) estado = store.getSnapshot();
+    registrarAmostrasGrafico(parcial);
+    if (Object.keys(alteracoes).length === 0) {
+      renderizarGrafico();
+      return;
+    }
     servicoComandos?.confirmar(alteracoes);
 
     for (const [chave, valor] of Object.entries(alteracoes)) {
@@ -666,6 +797,7 @@ document.querySelectorAll('[data-alternar-painel]').forEach((botao) => {
   const painel = botao.closest('.painel-lateral');
   const nome = botao.dataset.alternarPainel;
   const titulo = nome === 'leituras' ? 'Estufa e canteiro'
+    : nome === 'graficos' ? 'Tendência dos sensores'
     : nome === 'dominios' ? 'Outros domínios'
       : nome === 'logs' ? 'Logs'
         : 'Ações e estado dos equipamentos';
@@ -675,6 +807,20 @@ document.querySelectorAll('[data-alternar-painel]').forEach((botao) => {
     botao.textContent = ocultar ? 'Exibir' : 'Ocultar';
     botao.setAttribute('aria-expanded', String(!ocultar));
     botao.setAttribute('aria-label', `${ocultar ? 'Exibir' : 'Ocultar'} ${titulo}`);
+  });
+});
+
+el.graficoMetrica.addEventListener('change', () => selecionarMetricaGrafico(el.graficoMetrica.value));
+document.querySelectorAll('[data-chart-metric]').forEach((botao) => {
+  botao.addEventListener('click', () => selecionarMetricaGrafico(botao.dataset.chartMetric));
+});
+document.querySelectorAll('[data-intervalo]').forEach((botao) => {
+  botao.addEventListener('click', () => {
+    intervaloGraficoMs = Number(botao.dataset.intervalo);
+    document.querySelectorAll('[data-intervalo]').forEach((opcao) => {
+      opcao.setAttribute('aria-pressed', String(opcao === botao));
+    });
+    renderizarGrafico();
   });
 });
 
