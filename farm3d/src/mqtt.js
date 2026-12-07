@@ -18,6 +18,7 @@ export const TOPICOS = Object.freeze({
 });
 
 const MAPA_TOPICOS = criarMapaTopicosTelemetria();
+const TOPICO_STATUS_WHATSAPP = 'fazenda/sistema/whatsapp_status';
 
 function decodificarTexto(payload) {
   if (typeof payload === 'string') return payload;
@@ -29,7 +30,7 @@ function decodificarTexto(payload) {
  * Adaptador MQTT de infraestrutura. Traduz tópicos e payloads externos para
  * eventos do domínio e mantém o contrato atual do simulador/Home Assistant.
  */
-export function conectarMQTT({ onEstado, onConexao } = {}) {
+export function conectarMQTT({ onEstado, onConexao, onWhatsAppStatus } = {}) {
   const url = import.meta.env.VITE_MQTT_WS_URL || 'ws://localhost:9001';
   const cliente = mqtt.connect(url, {
     username: import.meta.env.VITE_MQTT_USER || 'fazenda',
@@ -40,22 +41,30 @@ export function conectarMQTT({ onEstado, onConexao } = {}) {
   });
 
   cliente.on('connect', () => {
-    cliente.subscribe([...MAPA_TOPICOS.keys()], { qos: 1 }, (erro) => {
+    cliente.subscribe([...MAPA_TOPICOS.keys(), TOPICO_STATUS_WHATSAPP], { qos: 1 }, (erro) => {
       if (erro) {
         console.error('[mqtt] falha ao assinar tópicos:', erro.message);
-        onConexao?.('offline');
+        onConexao?.('offline', { mensagem: `Falha ao assinar os tópicos MQTT: ${erro.message}` });
         return;
       }
       onConexao?.('online');
     });
   });
   cliente.on('reconnect', () => onConexao?.('reconectando'));
-  cliente.on('close', () => onConexao?.('offline'));
+  cliente.on('close', () => onConexao?.('offline', { mensagem: 'Conexão WebSocket com o broker encerrada.' }));
   cliente.on('error', (erro) => {
     console.error('[mqtt]', erro.message);
-    onConexao?.('offline');
+    onConexao?.('offline', { mensagem: erro.message });
   });
   cliente.on('message', (topico, payload) => {
+    if (topico === TOPICO_STATUS_WHATSAPP) {
+      try {
+        onWhatsAppStatus?.(JSON.parse(decodificarTexto(payload)));
+      } catch {
+        onWhatsAppStatus?.({ status: 'desconhecido', mensagem: 'Status do WhatsApp inválido.' });
+      }
+      return;
+    }
     const stateKey = MAPA_TOPICOS.get(topico);
     if (!stateKey) return;
     const valor = interpretarPayload(stateKey, decodificarTexto(payload));

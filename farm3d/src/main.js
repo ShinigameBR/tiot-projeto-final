@@ -24,6 +24,7 @@ const CAMPO_TEMPERATURA = ESTUFA_FIELDS.find((campo) => campo.key === 'temperatu
 const CAMPO_SOLO = ESTUFA_FIELDS.find((campo) => campo.key === 'umidade_solo');
 
 const el = {
+  hud: document.querySelector('.hud'),
   temperatura: document.getElementById('temperatura'),
   umidade: document.getElementById('umidade'),
   umidadeSolo: document.getElementById('umidade-solo'),
@@ -39,10 +40,271 @@ const el = {
   ajusteStatus: document.getElementById('ajuste-status'),
   logs: document.getElementById('painel-logs'),
   logsVazio: document.getElementById('logs-vazio'),
+  statusWhatsApp: document.getElementById('whatsapp-status'),
+  pontoWhatsApp: document.getElementById('ponto-whatsapp'),
+  textoWhatsApp: document.getElementById('texto-whatsapp'),
+  dialogWhatsApp: document.getElementById('whatsapp-dialog'),
+  mensagemWhatsApp: document.getElementById('whatsapp-mensagem'),
+  qrWhatsApp: document.getElementById('whatsapp-qr'),
+  ajudaWhatsApp: document.getElementById('whatsapp-ajuda'),
+  painelLogs: document.querySelector('[data-painel="logs"]'),
+  alternarArraste: document.getElementById('alternar-arraste'),
+  alternarLogs: document.getElementById('alternar-logs'),
 };
 
 const LOG_MAX = 80;
+const PREFERENCIAS_LAYOUT = 'fazenda3d:preferencias-paineis:v1';
+const nomesPaineis = ['leituras', 'dominios', 'acoes', 'logs'];
+const paineis = new Map(nomesPaineis.map((nome) => [nome, document.querySelector(`[data-painel="${nome}"]`)]));
+let preferenciasLayout = lerPreferenciasLayout();
+let arrasteAtual = null;
+let maiorZIndexPainel = 4;
 const logs = [];
+
+function lerPreferenciasLayout() {
+  try {
+    const salvas = JSON.parse(localStorage.getItem(PREFERENCIAS_LAYOUT) || '{}');
+    return {
+      flutuante: salvas.flutuante === true,
+      logs: salvas.logs === true,
+      posicoes: salvas.posicoes && typeof salvas.posicoes === 'object' ? salvas.posicoes : {},
+    };
+  } catch {
+    return { flutuante: false, logs: false, posicoes: {} };
+  }
+}
+
+function salvarPreferenciasLayout() {
+  try { localStorage.setItem(PREFERENCIAS_LAYOUT, JSON.stringify(preferenciasLayout)); } catch { /* armazenamento opcional */ }
+}
+
+function renderizarQrTerminal(representacao) {
+  el.qrWhatsApp.replaceChildren();
+  if (!representacao) return;
+
+  const pre = document.createElement('pre');
+  const fragmento = document.createDocumentFragment();
+  let fundo = '#fff';
+  let fundoTrecho = fundo;
+  let texto = '';
+  const descarregarTexto = () => {
+    if (!texto) return;
+    const trecho = document.createElement('span');
+    trecho.style.backgroundColor = fundoTrecho;
+    trecho.textContent = texto;
+    fragmento.append(trecho);
+    texto = '';
+  };
+
+  for (let i = 0; i < representacao.length;) {
+    if (representacao[i] === '\u001b') {
+      const codigo = representacao.slice(i).match(/^\u001b\[([\d;]*)m/);
+      if (codigo) {
+        descarregarTexto();
+        for (const valor of codigo[1].split(';').map(Number)) {
+          if (valor === 0) fundo = '#fff';
+          if (valor === 40 || valor === 100) fundo = '#111';
+          if (valor === 47 || valor === 107) fundo = '#fff';
+        }
+        fundoTrecho = fundo;
+        i += codigo[0].length;
+        continue;
+      }
+    }
+    texto += representacao[i];
+    i += 1;
+  }
+  descarregarTexto();
+  pre.append(fragmento);
+  el.qrWhatsApp.append(pre);
+}
+
+function abrirDialogWhatsApp(aberto) {
+  el.dialogWhatsApp.hidden = !aberto;
+  el.statusWhatsApp.setAttribute('aria-expanded', String(aberto));
+  if (aberto) document.getElementById('fechar-whatsapp').focus();
+  else el.statusWhatsApp.focus();
+}
+
+let dialogWhatsAppDispensado = false;
+let ultimoStatusWhatsApp = null;
+
+function atualizarStatusWhatsApp(dados = {}) {
+  const status = dados.status || 'desconhecido';
+  const rotulos = {
+    conectado: 'WhatsApp conectado', aguardando_qr: 'WhatsApp: ler QR Code',
+    autenticando: 'WhatsApp: autenticando', inicializando: 'WhatsApp: iniciando',
+    offline: 'WhatsApp: bot offline', desconectado: 'WhatsApp desconectado',
+    falha: 'WhatsApp: falha de autenticação',
+  };
+  el.textoWhatsApp.textContent = rotulos[status] || 'WhatsApp: sem status';
+  el.pontoWhatsApp.className = `ponto ${status === 'conectado' ? 'online' : ['aguardando_qr', 'autenticando', 'inicializando'].includes(status) ? 'instavel' : ''}`;
+  el.mensagemWhatsApp.textContent = dados.mensagem || 'Status do bot ainda não recebido.';
+  renderizarQrTerminal(status === 'aguardando_qr' && typeof dados.qr === 'string' ? dados.qr : null);
+  el.ajudaWhatsApp.hidden = Boolean(dados.qr) || status === 'conectado';
+  if (!dados.qr && status !== 'conectado') {
+    el.ajudaWhatsApp.textContent = 'Inicie o bot WhatsApp. Quando ele publicar o QR pelo MQTT, o código aparecerá aqui.';
+  }
+  if (status !== ultimoStatusWhatsApp) {
+    if (status === 'conectado') registrarLog('WhatsApp conectado.', 'ok');
+    else if (status === 'aguardando_qr') registrarLog('WhatsApp aguardando leitura do QR Code.', 'warn');
+    else if (['offline', 'desconectado', 'falha'].includes(status)) registrarLog(`WhatsApp: ${dados.mensagem || status}.`, 'erro');
+    ultimoStatusWhatsApp = status;
+  }
+
+  if (!dialogWhatsAppDispensado && (status === 'aguardando_qr' || ['offline', 'desconectado', 'falha'].includes(status))) {
+    abrirDialogWhatsApp(true);
+  } else if (status === 'conectado') {
+    dialogWhatsAppDispensado = false;
+    abrirDialogWhatsApp(false);
+  }
+}
+
+el.statusWhatsApp.addEventListener('click', () => {
+  dialogWhatsAppDispensado = false;
+  abrirDialogWhatsApp(true);
+});
+const dispensarDialogWhatsApp = () => {
+  dialogWhatsAppDispensado = true;
+  abrirDialogWhatsApp(false);
+};
+document.getElementById('fechar-whatsapp').addEventListener('click', dispensarDialogWhatsApp);
+el.dialogWhatsApp.addEventListener('click', (evento) => {
+  if (evento.target === el.dialogWhatsApp) dispensarDialogWhatsApp();
+});
+document.addEventListener('keydown', (evento) => {
+  if (evento.key === 'Escape' && !el.dialogWhatsApp.hidden) dispensarDialogWhatsApp();
+});
+
+function limitarPosicao(x, y, painel) {
+  const largura = painel.getBoundingClientRect().width || Math.min(370, window.innerWidth - 20);
+  const altura = painel.getBoundingClientRect().height || 220;
+  return {
+    x: Math.max(10, Math.min(x, window.innerWidth - largura - 10)),
+    y: Math.max(10, Math.min(y, window.innerHeight - Math.min(altura, window.innerHeight - 20) - 10)),
+  };
+}
+
+function definirPosicaoPainel(painel, x, y) {
+  const posicao = limitarPosicao(x, y, painel);
+  painel.style.left = `${posicao.x}px`;
+  painel.style.top = `${posicao.y}px`;
+  painel.style.right = 'auto';
+  painel.style.bottom = 'auto';
+  return posicao;
+}
+
+function ativarModoFlutuante(ativar) {
+  if (ativar) {
+    const geometriaInicial = new Map([...paineis].map(([nome, painel]) => [nome, painel.getBoundingClientRect()]));
+    el.hud.classList.add('modo-flutuante');
+    for (const [indice, [nome, painel]] of [...paineis].entries()) {
+      if (!painel || painel.hidden) continue;
+      const retangulo = geometriaInicial.get(nome);
+      const salva = preferenciasLayout.posicoes[nome];
+      const xPadrao = nome === 'acoes' || nome === 'logs' ? window.innerWidth - Math.min(retangulo.width || 370, 390) - 18 : retangulo.left;
+      const yPadrao = retangulo.height ? retangulo.top : 92 + indice * 28;
+      const posicao = definirPosicaoPainel(painel, Number(salva?.x ?? xPadrao), Number(salva?.y ?? yPadrao));
+      painel.style.width = `${Math.min(retangulo.width || 370, window.innerWidth - 20)}px`;
+      preferenciasLayout.posicoes[nome] = posicao;
+    }
+  } else {
+    el.hud.classList.remove('modo-flutuante');
+    for (const painel of paineis.values()) {
+      if (!painel) continue;
+      painel.classList.remove('arrastando');
+      painel.style.removeProperty('left');
+      painel.style.removeProperty('top');
+      painel.style.removeProperty('right');
+      painel.style.removeProperty('bottom');
+      painel.style.removeProperty('width');
+      painel.style.removeProperty('z-index');
+    }
+    arrasteAtual = null;
+  }
+  preferenciasLayout.flutuante = ativar;
+  el.alternarArraste.setAttribute('aria-pressed', String(ativar));
+  el.alternarArraste.textContent = ativar ? 'Modo flutuante ativo · arraste pelos títulos' : 'Permitir arrastar painéis';
+  salvarPreferenciasLayout();
+}
+
+function definirVisibilidadeLogs(mostrar) {
+  el.painelLogs.hidden = !mostrar;
+  preferenciasLayout.logs = mostrar;
+  el.alternarLogs.setAttribute('aria-pressed', String(mostrar));
+  el.alternarLogs.textContent = mostrar ? 'Ocultar logs' : 'Mostrar logs';
+  if (mostrar && el.hud.classList.contains('modo-flutuante') && !preferenciasLayout.posicoes.logs) {
+    const painel = el.painelLogs;
+    const posicao = definirPosicaoPainel(painel, window.innerWidth - Math.min(370, window.innerWidth - 20) - 18, Math.max(90, window.innerHeight * 0.48));
+    painel.style.width = `${Math.min(370, window.innerWidth - 20)}px`;
+    preferenciasLayout.posicoes.logs = posicao;
+  }
+  salvarPreferenciasLayout();
+}
+
+function restaurarLayoutPadrao() {
+  ativarModoFlutuante(false);
+  preferenciasLayout.posicoes = {};
+  definirVisibilidadeLogs(false);
+  for (const painel of paineis.values()) {
+    painel?.classList.remove('oculto');
+    painel?.querySelectorAll('[data-alternar-painel]').forEach((botao) => {
+      botao.textContent = 'Ocultar';
+      botao.setAttribute('aria-expanded', 'true');
+    });
+  }
+  salvarPreferenciasLayout();
+}
+
+function configurarArrastePaineis() {
+  for (const painel of paineis.values()) {
+    const alca = painel?.querySelector('.cabecalho-acoes .titulo');
+    if (!alca) continue;
+    alca.tabIndex = 0;
+    alca.setAttribute('aria-label', `${alca.textContent.trim()}. No modo flutuante, arraste para mover.`);
+    alca.addEventListener('pointerdown', (evento) => {
+      if (!el.hud.classList.contains('modo-flutuante') || evento.button !== 0) return;
+      const retangulo = painel.getBoundingClientRect();
+      arrasteAtual = { painel, alca, pointerId: evento.pointerId, offsetX: evento.clientX - retangulo.left, offsetY: evento.clientY - retangulo.top };
+      painel.style.zIndex = String(++maiorZIndexPainel);
+      painel.classList.add('arrastando');
+      alca.setPointerCapture(evento.pointerId);
+      evento.preventDefault();
+    });
+    alca.addEventListener('keydown', (evento) => {
+      if (!el.hud.classList.contains('modo-flutuante') || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(evento.key)) return;
+      evento.preventDefault();
+      const retangulo = painel.getBoundingClientRect();
+      const passo = evento.shiftKey ? 30 : 10;
+      const dx = evento.key === 'ArrowLeft' ? -passo : evento.key === 'ArrowRight' ? passo : 0;
+      const dy = evento.key === 'ArrowUp' ? -passo : evento.key === 'ArrowDown' ? passo : 0;
+      preferenciasLayout.posicoes[painel.dataset.painel] = definirPosicaoPainel(painel, retangulo.left + dx, retangulo.top + dy);
+      salvarPreferenciasLayout();
+    });
+  }
+
+  window.addEventListener('pointermove', (evento) => {
+    if (!arrasteAtual || evento.pointerId !== arrasteAtual.pointerId) return;
+    const { painel, offsetX, offsetY } = arrasteAtual;
+    preferenciasLayout.posicoes[painel.dataset.painel] = definirPosicaoPainel(painel, evento.clientX - offsetX, evento.clientY - offsetY);
+  });
+  window.addEventListener('pointerup', (evento) => {
+    if (!arrasteAtual || evento.pointerId !== arrasteAtual.pointerId) return;
+    arrasteAtual.painel.classList.remove('arrastando');
+    arrasteAtual = null;
+    salvarPreferenciasLayout();
+  });
+  window.addEventListener('resize', () => {
+    if (!el.hud.classList.contains('modo-flutuante')) return;
+    for (const painel of paineis.values()) {
+      if (!painel || painel.hidden) continue;
+      const retangulo = painel.getBoundingClientRect();
+      preferenciasLayout.posicoes[painel.dataset.painel] = definirPosicaoPainel(painel, retangulo.left, retangulo.top);
+    }
+    salvarPreferenciasLayout();
+  });
+}
+
 function registrarLog(mensagem, tipo = 'info') {
   const hora = new Date().toLocaleTimeString('pt-BR', { hour12: false });
   logs.unshift({ hora, mensagem, tipo });
@@ -250,7 +512,7 @@ function atualizarBotoes() {
   });
 }
 
-function atualizarConexao(situacao) {
+function atualizarConexao(situacao, detalhe = {}) {
   el.pontoBroker.className = 'ponto';
   if (situacao === 'online') {
     el.pontoBroker.classList.add('online');
@@ -261,10 +523,20 @@ function atualizarConexao(situacao) {
     el.pontoBroker.classList.add('instavel');
     el.textoBroker.textContent = 'reconectando ao broker...';
     registrarLog('Reconectando ao broker MQTT...', 'warn');
+    el.pontoWhatsApp.className = 'ponto instavel';
+    el.textoWhatsApp.textContent = 'WhatsApp: aguardando MQTT';
+    el.mensagemWhatsApp.textContent = 'Tentando reconectar ao broker. O QR ficará disponível quando a conexão MQTT voltar.';
+    renderizarQrTerminal(null);
   } else {
     el.textoBroker.textContent = 'sem conexão com o broker';
     el.resumoAcoes.textContent = 'Broker offline. Os estados exibidos podem estar desatualizados.';
     registrarLog('Conexão com broker perdida.', 'erro');
+    el.pontoWhatsApp.className = 'ponto';
+    el.textoWhatsApp.textContent = 'WhatsApp: MQTT offline';
+    el.mensagemWhatsApp.textContent = `Sem conexão com o broker; status e QR não podem ser atualizados. ${detalhe.mensagem || ''}`.trim();
+    el.ajudaWhatsApp.hidden = false;
+    el.ajudaWhatsApp.textContent = 'Confira no .env do farm3d se VITE_MQTT_WS_URL aponta para o broker acessível pelo navegador (padrão ws://localhost:9001) e se usuário/senha coincidem com o Mosquitto. Depois reinicie o Vite.';
+    renderizarQrTerminal(null);
   }
 }
 
@@ -314,6 +586,7 @@ const rotulosEstado = {
 };
 const { publicar, fechar } = conectarMQTT({
   onConexao: atualizarConexao,
+  onWhatsAppStatus: atualizarStatusWhatsApp,
   onEstado: (parcial) => {
     const alteracoes = store.dispatch(parcial);
     if (Object.keys(alteracoes).length === 0) return;
@@ -392,7 +665,10 @@ document.getElementById('limpar-ajustes').addEventListener('click', () => {
 document.querySelectorAll('[data-alternar-painel]').forEach((botao) => {
   const painel = botao.closest('.painel-lateral');
   const nome = botao.dataset.alternarPainel;
-  const titulo = nome === 'leituras' ? 'Estufa e canteiro' : nome === 'dominios' ? 'Outros domínios' : 'Ações e estado dos equipamentos';
+  const titulo = nome === 'leituras' ? 'Estufa e canteiro'
+    : nome === 'dominios' ? 'Outros domínios'
+      : nome === 'logs' ? 'Logs'
+        : 'Ações e estado dos equipamentos';
   botao.addEventListener('click', () => {
     const ocultar = !painel.classList.contains('oculto');
     painel.classList.toggle('oculto', ocultar);
@@ -401,6 +677,17 @@ document.querySelectorAll('[data-alternar-painel]').forEach((botao) => {
     botao.setAttribute('aria-label', `${ocultar ? 'Exibir' : 'Ocultar'} ${titulo}`);
   });
 });
+
+el.alternarArraste.addEventListener('click', () => {
+  ativarModoFlutuante(!el.hud.classList.contains('modo-flutuante'));
+  if (el.hud.classList.contains('modo-flutuante')) registrarLog('Modo flutuante ativado. Arraste os painéis pelo título.', 'info');
+  else registrarLog('Disposição padrão dos painéis restaurada.', 'info');
+});
+el.alternarLogs.addEventListener('click', () => definirVisibilidadeLogs(el.painelLogs.hidden));
+document.getElementById('restaurar-layout').addEventListener('click', restaurarLayoutPadrao);
+configurarArrastePaineis();
+definirVisibilidadeLogs(preferenciasLayout.logs);
+ativarModoFlutuante(preferenciasLayout.flutuante);
 
 construirMetricas();
 construirAjustes();

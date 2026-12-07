@@ -7,6 +7,7 @@
  * Sessão salva em .wwebjs_auth/ (nunca versione esse diretório).
  */
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import mqtt from 'mqtt';
@@ -16,7 +17,12 @@ import wweb from 'whatsapp-web.js';
 const { Client, LocalAuth } = wweb;
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const AUTH_DATA_PATH = path.join(RAIZ, '.wwebjs_auth');
+const AUTH_SESSION_PATH = path.join(AUTH_DATA_PATH, 'session');
 dotenv.config({ path: path.join(RAIZ, '.env'), quiet: true });
+// Também aceita as credenciais usadas pela fazendinha quando elas estão apenas
+// em farm3d/.env. As variáveis MQTT_* da raiz continuam tendo prioridade.
+dotenv.config({ path: path.join(RAIZ, 'farm3d', '.env'), quiet: true });
 
 const log = (...args) =>
   console.log(`[bot ${new Date().toLocaleTimeString('pt-BR')}]`, ...args);
@@ -26,10 +32,22 @@ const TOPICO_SAIDA = 'bot/saida';
 const TOPICO_STATUS_BOT = 'fazenda/sistema/bot_status';
 const TOPICO_STATUS_DETALHE = 'fazenda/sistema/bot_status_detalhe';
 const TOPICO_HEARTBEAT_BOT = 'fazenda/sistema/bot_heartbeat';
+const TOPICO_STATUS_WHATSAPP_UI = 'fazenda/sistema/whatsapp_status';
+const EVENTOS_CLIENTE_WHATSAPP = ['qr', 'authenticated', 'auth_failure', 'ready', 'disconnected', 'message'];
+const TEMPO_LIMITE_QR_MS = 45_000;
+const TEMPO_LIMITE_READY_MS = 60_000;
 
 let whatsappPronto = false;
 let statusWhatsApp = 'INICIANDO';
 let heartbeatTimer;
+let qrWhatsApp = null;
+let timerReconexaoWhatsApp = null;
+let timerProgressoWhatsApp = null;
+let tentativaReconexaoWhatsApp = 0;
+let encerrando = false;
+let reinicializacaoEmAndamento = false;
+let limparSessaoAoReconectar = false;
+let geracaoReconexaoWhatsApp = 0;
 
 /** Converte um número ou ID @c.us para o formato esperado pelo WhatsApp. */
 function normalizarNumero(valor) {
@@ -106,10 +124,10 @@ function publicarFalhaAudio(numero, mensagem) {
 // MQTT
 // ---------------------------------------------------------------------------
 const mqttClient = mqtt.connect(
-  process.env.MQTT_URL || 'mqtt://localhost:1883',
+  process.env.MQTT_URL || process.env.VITE_MQTT_WS_URL || 'mqtt://localhost:1883',
   {
-    username: process.env.MQTT_USER || 'fazenda',
-    password: process.env.MQTT_PASS || '',
+    username: process.env.MQTT_USER || process.env.VITE_MQTT_USER || 'fazenda',
+    password: process.env.MQTT_PASS || process.env.VITE_MQTT_PASS || '',
     clientId: `fazenda-bot-${process.pid}`,
     will: {
       topic: TOPICO_STATUS_BOT,
@@ -136,38 +154,63 @@ mqttClient.on('error', (erro) => log('erro MQTT:', erro.message));
 // ---------------------------------------------------------------------------
 // WhatsApp
 // ---------------------------------------------------------------------------
-const client = new Client({
-  authStrategy: new LocalAuth({ dataPath: path.join(RAIZ, '.wwebjs_auth') }),
-  puppeteer: {
-    headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  },
-});
+function criarClienteWhatsApp() {
+  return new Client({
+    authStrategy: new LocalAuth({ dataPath: AUTH_DATA_PATH }),
+    puppeteer: {
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+    },
+  });
+}
+
+let client = criarClienteWhatsApp();
 
 client.on('qr', (qr) => {
+  marcarProgressoWhatsApp('qr');
+  tentativaReconexaoWhatsApp = 0;
+  qrWhatsApp = null;
   atualizarStatusWhatsApp('AGUARDANDO_QR');
   log('escaneie o QR Code abaixo com o WhatsApp (Aparelhos conectados):');
-  qrcode.generate(qr, { small: true });
+  qrcode.generate(qr, { small: true }, (representacao) => {
+    qrWhatsApp = representacao;
+    publicarStatusWhatsAppUI();
+    console.log(representacao);
+  });
 });
 
 client.on('authenticated', () => {
+  marcarProgressoWhatsApp('authenticated');
+  qrWhatsApp = null;
   atualizarStatusWhatsApp('AUTENTICADO');
+  armarWatchdogWhatsApp('ready');
   log('sessao autenticada');
 });
 
 client.on('auth_failure', (msg) => {
+  marcarProgressoWhatsApp('auth_failure');
+  qrWhatsApp = null;
   atualizarStatusWhatsApp('FALHA_AUTENTICACAO');
   log('FALHA DE AUTENTICACAO:', msg);
+  agendarReconexaoWhatsApp('sessao local rejeitada', { limparSessao: true });
 });
 
 client.on('ready', () => {
+  marcarProgressoWhatsApp('ready');
+  qrWhatsApp = null;
+  tentativaReconexaoWhatsApp = 0;
   atualizarStatusWhatsApp('PRONTO');
   log('pronto para enviar e receber mensagens');
 });
 
 client.on('disconnected', (motivo) => {
+  marcarProgressoWhatsApp('disconnected');
+  qrWhatsApp = null;
   atualizarStatusWhatsApp('DESCONECTADO');
   log('desconectado do WhatsApp:', motivo);
+  const motivoNormalizado = String(motivo || '').toUpperCase();
+  const sessaoRemovida = ['UNPAIRED', 'UNPAIRED_IDLE', 'LOGOUT'].includes(motivoNormalizado);
+  agendarReconexaoWhatsApp(motivo, { limparSessao: sessaoRemovida });
 });
 
 // WhatsApp -> MQTT
@@ -271,6 +314,10 @@ client.on('message', async (mensagem) => {
   }
 });
 
+const listenersWhatsApp = new Map(
+  EVENTOS_CLIENTE_WHATSAPP.map((evento) => [evento, client.listeners(evento)]),
+);
+
 // MQTT -> WhatsApp
 mqttClient.on('message', async (topico, payload) => {
   if (topico !== TOPICO_SAIDA) return;
@@ -299,10 +346,17 @@ mqttClient.on('message', async (topico, payload) => {
   }
 });
 
-client.initialize();
+inicializarClienteWhatsApp();
 
 const encerrar = async () => {
+  if (encerrando) return;
+  encerrando = true;
+  geracaoReconexaoWhatsApp += 1;
   log('encerrando...');
+  clearTimeout(timerReconexaoWhatsApp);
+  clearTimeout(timerProgressoWhatsApp);
+  timerReconexaoWhatsApp = null;
+  timerProgressoWhatsApp = null;
   clearInterval(heartbeatTimer);
   atualizarStatusWhatsApp('DESCONECTADO');
 
@@ -323,6 +377,8 @@ function atualizarStatusWhatsApp(status) {
   statusWhatsApp = status;
   whatsappPronto = status === 'PRONTO';
 
+  if (status !== 'AGUARDANDO_QR') qrWhatsApp = null;
+
   publicarMonitoramento(
     TOPICO_STATUS_BOT,
     whatsappPronto ? 'ONLINE' : 'OFFLINE',
@@ -330,6 +386,142 @@ function atualizarStatusWhatsApp(status) {
   );
 
   publicarMonitoramento(TOPICO_STATUS_DETALHE, status, true);
+  publicarStatusWhatsAppUI();
+}
+
+function publicarStatusWhatsAppUI() {
+  const estados = {
+    INICIANDO: ['inicializando', 'Iniciando conexão com o WhatsApp.'],
+    REINICIANDO: ['inicializando', 'Reconectando ao WhatsApp automaticamente.'],
+    AGUARDANDO_QR: [
+      'aguardando_qr',
+      qrWhatsApp ? 'Escaneie o QR Code em WhatsApp > Aparelhos conectados.' : 'Aguardando geração do QR Code pelo WhatsApp.',
+    ],
+    AUTENTICADO: ['autenticando', 'Sessão autenticada; aguardando inicialização do WhatsApp.'],
+    PRONTO: ['conectado', 'WhatsApp conectado e pronto para uso.'],
+    DESCONECTADO: ['desconectado', 'WhatsApp desconectado. O bot tentará iniciar uma nova conexão.'],
+    FALHA_AUTENTICACAO: ['falha', 'Falha ao restaurar a sessão do WhatsApp. Confira os logs do bot.'],
+  };
+  const [status, mensagem] = estados[statusWhatsApp] || estados.INICIANDO;
+
+  publicarMonitoramento(
+    TOPICO_STATUS_WHATSAPP_UI,
+    JSON.stringify({
+      status,
+      mensagem,
+      qr: status === 'aguardando_qr' ? qrWhatsApp : null,
+    }),
+    true,
+  );
+}
+
+function marcarProgressoWhatsApp(etapa) {
+  geracaoReconexaoWhatsApp += 1;
+  reinicializacaoEmAndamento = false;
+  clearTimeout(timerProgressoWhatsApp);
+  timerProgressoWhatsApp = null;
+  clearTimeout(timerReconexaoWhatsApp);
+  timerReconexaoWhatsApp = null;
+
+  if (['qr', 'authenticated', 'ready'].includes(etapa)) {
+    limparSessaoAoReconectar = false;
+  }
+}
+
+function armarWatchdogWhatsApp(etapa) {
+  clearTimeout(timerProgressoWhatsApp);
+  const geracao = geracaoReconexaoWhatsApp;
+  const clienteMonitorado = client;
+  const limiteMs = etapa === 'ready' ? TEMPO_LIMITE_READY_MS : TEMPO_LIMITE_QR_MS;
+
+  timerProgressoWhatsApp = setTimeout(() => {
+    timerProgressoWhatsApp = null;
+    if (encerrando || geracao !== geracaoReconexaoWhatsApp || clienteMonitorado !== client) return;
+
+    const statusEsperado = etapa === 'ready'
+      ? statusWhatsApp === 'AUTENTICADO'
+      : ['INICIANDO', 'REINICIANDO'].includes(statusWhatsApp);
+    if (!statusEsperado) return;
+
+    geracaoReconexaoWhatsApp += 1;
+    reinicializacaoEmAndamento = false;
+    const fase = etapa === 'ready' ? 'a conexão ficar pronta' : 'a geração do QR Code';
+    log(`tempo limite aguardando ${fase}; preparando nova tentativa`);
+    agendarReconexaoWhatsApp(`tempo limite aguardando ${fase}`);
+  }, limiteMs);
+}
+
+function registrarListenersNoNovoCliente(novoCliente) {
+  for (const [evento, listeners] of listenersWhatsApp) {
+    for (const listener of listeners) {
+      novoCliente.on(evento, (...argumentos) => {
+        if (client !== novoCliente) return;
+        return listener(...argumentos);
+      });
+    }
+  }
+}
+
+function agendarReconexaoWhatsApp(motivo, opcoes = {}) {
+  if (opcoes.limparSessao) limparSessaoAoReconectar = true;
+  if (encerrando || timerReconexaoWhatsApp || reinicializacaoEmAndamento) return;
+
+  tentativaReconexaoWhatsApp += 1;
+  const atrasoMs = Math.min(3000 * (2 ** (tentativaReconexaoWhatsApp - 1)), 30_000);
+  atualizarStatusWhatsApp('REINICIANDO');
+  log(`nova tentativa de conexão em ${Math.ceil(atrasoMs / 1000)}s${motivo ? ` (motivo: ${motivo})` : ''}`);
+
+  timerReconexaoWhatsApp = setTimeout(async () => {
+    timerReconexaoWhatsApp = null;
+    if (encerrando) return;
+
+    reinicializacaoEmAndamento = true;
+    const geracao = ++geracaoReconexaoWhatsApp;
+    const clienteAnterior = client;
+    try {
+      await clienteAnterior.destroy().catch(() => {});
+      if (encerrando || geracao !== geracaoReconexaoWhatsApp) return;
+
+      if (limparSessaoAoReconectar) {
+        await fs.rm(AUTH_SESSION_PATH, { recursive: true, force: true });
+        limparSessaoAoReconectar = false;
+        log('sessao local do WhatsApp removida; sera solicitado um novo QR Code');
+      }
+
+      const novoCliente = criarClienteWhatsApp();
+      registrarListenersNoNovoCliente(novoCliente);
+      client = novoCliente;
+      reinicializacaoEmAndamento = false;
+      inicializarClienteWhatsApp(novoCliente);
+    } catch (erro) {
+      if (geracao !== geracaoReconexaoWhatsApp) return;
+      reinicializacaoEmAndamento = false;
+      log('falha ao reiniciar a conexão do WhatsApp:', erro?.message || erro);
+      agendarReconexaoWhatsApp(erro?.message || 'falha ao inicializar');
+    }
+  }, atrasoMs);
+}
+
+function inicializarClienteWhatsApp(cliente = client) {
+  const geracao = ++geracaoReconexaoWhatsApp;
+  reinicializacaoEmAndamento = true;
+  armarWatchdogWhatsApp('qr');
+
+  Promise.resolve()
+    .then(() => cliente.initialize())
+    .then(() => {
+      if (geracao === geracaoReconexaoWhatsApp && cliente === client) {
+        reinicializacaoEmAndamento = false;
+      }
+    })
+    .catch((erro) => {
+      if (geracao !== geracaoReconexaoWhatsApp || cliente !== client || encerrando) return;
+      clearTimeout(timerProgressoWhatsApp);
+      timerProgressoWhatsApp = null;
+      reinicializacaoEmAndamento = false;
+      log('falha ao inicializar o WhatsApp:', erro?.message || erro);
+      agendarReconexaoWhatsApp(erro?.message || 'falha ao inicializar');
+    });
 }
 
 function publicarHeartbeatBot() {

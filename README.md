@@ -134,6 +134,12 @@ sessão salva, ele abre o bot para login (QR Code) e só continua após a autent
 `npm start` dentro de `whatsapp-bot` inicia somente a ponte WhatsApp; use o script da raiz para
 iniciar também simulador, agente, Home Assistant e UI.
 
+O bot publica o QR e o estado atual no MQTT para a fazendinha. Se a sessão for removida em
+**Aparelhos conectados**, o bot limpa apenas o perfil local revogado, cria um novo cliente e publica
+outro QR. Se o QR ou a conexão não avançarem, ele tenta novamente com espera crescente. As variáveis
+`MQTT_*` do `.env` da raiz têm prioridade; se não estiverem definidas,
+o bot também aceita `VITE_MQTT_*` do `.env` da raiz ou de `farm3d/.env`.
+
 **Primeira execução do Home Assistant:** crie a conta em `http://localhost:8123` e adicione
 a integração MQTT em *Configurações → Dispositivos e serviços → Adicionar integração*.
 Use o broker `mosquitto`, porta `1883`, usuário `fazenda` e senha configurada no `.env`.
@@ -187,8 +193,9 @@ um serviço de visualização separado.
 | `fazenda/sistema/voz` | fazenda 3D → Home Assistant | Comando reconhecido e resultado para notificação WhatsApp |
 | `$SYS/broker/clients/connected` | Mosquitto → Home Assistant | Quantidade atual de clientes conectados ao broker |
 | `fazenda/sistema/bot_status` | bot → Home Assistant | Estado da conexão WhatsApp: ONLINE quando pronto; OFFLINE quando indisponível |
-| `fazenda/sistema/bot_status_detalhe` | bot → Home Assistant | Etapa da sessão: INICIANDO, AGUARDANDO_QR, AUTENTICADO, PRONTO, DESCONECTADO ou FALHA_AUTENTICACAO |
+| `fazenda/sistema/bot_status_detalhe` | bot → Home Assistant | Etapa da sessão: INICIANDO, AGUARDANDO_QR, AUTENTICADO, PRONTO, REINICIANDO, DESCONECTADO ou FALHA_AUTENTICACAO |
 | `fazenda/sistema/bot_heartbeat` | bot → Home Assistant | Horário da última atividade periódica do bot |
+| `fazenda/sistema/whatsapp_status` | bot → fazendinha 3D | JSON retido com estado, mensagem e QR Code em texto ANSI enquanto aguarda leitura |
 | `fazenda/agente/status` | agent → Home Assistant | Disponibilidade do agent: ONLINE ou OFFLINE |
 | `fazenda/agente/heartbeat` | agent → Home Assistant | Horário da última atividade periódica do agent |
 | `fazenda/agente/ultima_saida` | agent → Home Assistant | JSON com o texto resumido da saída mais recente |
@@ -355,7 +362,8 @@ Depois envie uma mensagem de um número **não autorizado** — ela é ignorada 
 | Agente responde “dificuldade com o modelo” | chave, acesso ou ID do modelo | confira `LLM_API_KEY` e `LLM_MODEL`; teste `openai/gpt-oss-20b`, listado pelo Groq com tool use |
 | `consultar_historico` falha | `HA_TOKEN` ausente | gere token de longa duração |
 | 3D não conecta | broker sem WebSocket | verifique a porta `9001` em `docker compose ps` |
-| QR Code não aparece | Chromium do puppeteer | rode `npm ci` em `whatsapp-bot` e reinstale o Chromium do puppeteer |
+| QR Code não aparece na fazendinha | bot ou navegador não conectou ao mesmo broker MQTT | confirme que o indicador MQTT da fazendinha está online; confira `MQTT_URL`, `MQTT_USER` e `MQTT_PASS` no `.env` da raiz (ou `VITE_MQTT_*` em `farm3d/.env`) e veja se o log do bot informa conexão com o broker e geração do QR |
+| WhatsApp fica em “iniciando” após remover o dispositivo | sessão local revogada ou inicialização sem QR | aguarde a nova tentativa automática; consulte o log do bot para ver o motivo e o estado recebido do WhatsApp |
 | Script não inicia | `.env` ou `mosquitto/config/passwd` ausente | siga a seção 3; a senha de `passwd`, `.env` e `farm3d/.env` deve coincidir |
 | Voz indisponível | navegador sem suporte/permissão de microfone | use navegador compatível, permita o microfone e acesse por localhost ou HTTPS |
 | Áudio do WhatsApp não transcreve | transcrição desativada, `LLM_API_KEY` ausente ou provedor sem `/audio/transcriptions` | confira `WHATSAPP_AUDIO_TRANSCRIPTION_ENABLED`, `WHATSAPP_AUDIO_MODEL` e `LLM_BASE_URL`; envie texto como alternativa |

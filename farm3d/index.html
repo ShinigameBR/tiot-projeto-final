@@ -51,6 +51,9 @@
       .marca { grid-column: 1; grid-row: 1; align-self: start; justify-self: start; width: fit-content; }
       .marca h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; color: #f1f7ee; }
       .marca .sub { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+      .painel-opcoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+      .painel-opcoes button { padding: 6px 9px; font-size: 10px; }
+      .painel-opcoes button[aria-pressed="true"] { color: #13210f; background: var(--accent); border-color: var(--accent-2); font-weight: 700; }
 
       .lateral {
         grid-column: 2; grid-row: 1 / span 2;
@@ -64,6 +67,7 @@
 
       .painel-lateral.oculto { padding-bottom: 10px; }
       .painel-lateral.oculto .conteudo-painel { display: none; }
+      .painel-lateral[hidden] { display: none !important; }
       .cabecalho-acoes { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
       .botao-ocultar { padding: 5px 8px; white-space: nowrap; }
 
@@ -122,12 +126,32 @@
       .log-item.erro { border-left-color: var(--danger); color: #f2d7d3; }
       .log-item.ok { border-left-color: var(--accent); }
       .logs-vazio { color: var(--muted); font-size: 10px; padding: 8px 0; }
+      .hud.modo-flutuante .lateral { display: contents; }
+      .hud.modo-flutuante .painel-lateral {
+        position: fixed; z-index: 4; width: min(370px, calc(100vw - 20px));
+        max-height: calc(100vh - 88px); overflow: auto; margin: 0;
+        box-shadow: 0 18px 48px rgba(0,0,0,.48); touch-action: pan-y;
+      }
+      .hud.modo-flutuante .painel-lateral .cabecalho-acoes .titulo { cursor: grab; touch-action: none; user-select: none; }
+      .hud.modo-flutuante .painel-lateral.arrastando .cabecalho-acoes .titulo { cursor: grabbing; }
+      .hud.modo-flutuante .painel-lateral.arrastando { opacity: .96; }
 
       .rodape { grid-column: 1 / -1; grid-row: 3; display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #9db39b; pointer-events: none; gap: 10px; }
       .status { display: inline-flex; align-items: center; gap: 7px; pointer-events: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 7px 12px; }
+      button.status { color: var(--text); font-family: inherit; }
       .ponto { width: 8px; height: 8px; border-radius: 50%; background: #e07a6a; box-shadow: 0 0 8px rgba(224,122,106,.8); }
       .ponto.online { background: var(--accent); box-shadow: 0 0 8px rgba(139,195,74,.8); }
       .ponto.instavel { background: var(--warn); box-shadow: 0 0 8px rgba(240,180,92,.8); }
+      .whatsapp-dialog[hidden] { display: none; }
+      .whatsapp-dialog { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(4, 10, 6, .78); backdrop-filter: blur(7px); pointer-events: auto; }
+      .whatsapp-card { width: min(440px, 100%); max-height: min(92vh, 760px); overflow: auto; padding: 22px; text-align: center; background: #102017; border: 1px solid rgba(183,221,122,.45); border-radius: 18px; box-shadow: 0 24px 80px rgba(0,0,0,.55); }
+      .whatsapp-card h2 { margin: 0 0 7px; font-size: 19px; }
+      .whatsapp-card p { color: var(--muted); font-size: 13px; line-height: 1.5; }
+      .whatsapp-qr { display: inline-block; max-width: 100%; margin: 10px auto; padding: 12px; overflow: auto; background: #fff; border-radius: 10px; color: #000; }
+      .whatsapp-qr:empty { display: none; }
+      .whatsapp-qr pre { margin: 0; color: #000; font: 9px/9px monospace; white-space: pre; }
+      .whatsapp-ajuda { font-size: 12px !important; }
+      .whatsapp-acoes { display: flex; justify-content: center; margin-top: 15px; }
       .dica { text-align: right; }
 
       @media (max-width: 980px) {
@@ -152,10 +176,15 @@
       <header class="marca cartao">
         <h1>Fazenda Inteligente</h1>
         <p class="sub">Monitoramento e controle em tempo real</p>
+        <div class="painel-opcoes" aria-label="Opções de exibição dos painéis">
+          <button type="button" id="alternar-arraste" aria-pressed="false">Permitir arrastar painéis</button>
+          <button type="button" id="alternar-logs" aria-pressed="false">Mostrar logs</button>
+          <button type="button" id="restaurar-layout" title="Voltar à disposição padrão">Layout padrão</button>
+        </div>
       </header>
 
       <div class="lateral" aria-label="Painéis de monitoramento">
-        <section class="cartao painel-lateral" aria-label="Sensores da estufa">
+        <section class="cartao painel-lateral" data-painel="leituras" aria-label="Sensores da estufa">
           <div class="cabecalho-acoes">
             <p class="titulo">Estufa e canteiro</p>
             <button class="botao-ocultar" type="button" data-alternar-painel="leituras" aria-expanded="true" aria-controls="conteudo-leituras">Ocultar</button>
@@ -171,7 +200,7 @@
           </div>
         </section>
 
-        <section class="cartao painel-lateral" aria-label="Sensores adicionais">
+        <section class="cartao painel-lateral" data-painel="dominios" aria-label="Sensores adicionais">
           <div class="cabecalho-acoes">
             <p class="titulo">Outros domínios</p>
             <button class="botao-ocultar" type="button" data-alternar-painel="dominios" aria-expanded="true" aria-controls="conteudo-dominios">Ocultar</button>
@@ -181,7 +210,7 @@
           </div>
         </section>
 
-        <section class="controles cartao painel-lateral">
+        <section class="controles cartao painel-lateral" data-painel="acoes">
           <div class="cabecalho-acoes">
             <p class="titulo">Ações e estado dos equipamentos</p>
             <button id="ocultar-acoes" class="botao-ocultar" type="button" data-alternar-painel="acoes" aria-expanded="true" aria-controls="conteudo-acoes" aria-label="Ocultar menu de ações">Ocultar</button>
@@ -230,7 +259,7 @@
           </div>
         </section>
 
-        <section class="cartao painel-lateral" aria-label="Logs do sistema">
+        <section class="cartao painel-lateral" data-painel="logs" aria-label="Logs do sistema" hidden>
           <div class="cabecalho-acoes">
             <p class="titulo">Logs</p>
             <button class="botao-ocultar" type="button" data-alternar-painel="logs" aria-expanded="true" aria-controls="conteudo-logs">Ocultar</button>
@@ -244,10 +273,22 @@
       </div>
 
       <footer class="rodape">
-        <span class="status"><span class="ponto" id="ponto-broker"></span><span id="texto-broker">conectando ao broker...</span></span>
+        <div style="display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap">
+          <span class="status"><span class="ponto" id="ponto-broker"></span><span id="texto-broker">conectando ao broker...</span></span>
+          <button class="status" id="whatsapp-status" type="button" aria-haspopup="dialog" aria-expanded="false"><span class="ponto" id="ponto-whatsapp"></span><span id="texto-whatsapp">WhatsApp: aguardando status</span></button>
+        </div>
         <span class="dica">arraste para girar · scroll para aproximar</span>
       </footer>
     </main>
+    <section class="whatsapp-dialog" id="whatsapp-dialog" role="dialog" aria-modal="true" aria-labelledby="whatsapp-titulo" hidden>
+      <div class="whatsapp-card">
+        <h2 id="whatsapp-titulo">Conexão do WhatsApp</h2>
+        <p id="whatsapp-mensagem" aria-live="polite">Aguardando o status do bot.</p>
+        <div class="whatsapp-qr" id="whatsapp-qr" aria-label="QR Code do WhatsApp"></div>
+        <p class="whatsapp-ajuda" id="whatsapp-ajuda">Quando o bot estiver em execução, o QR aparecerá aqui. Escaneie em WhatsApp &gt; Aparelhos conectados.</p>
+        <div class="whatsapp-acoes"><button type="button" id="fechar-whatsapp">Fechar</button></div>
+      </div>
+    </section>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
