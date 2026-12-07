@@ -11,6 +11,8 @@ Gêmeo digital demonstrativo de uma fazenda com Three.js, telemetria e comandos 
 
 O endereço padrão do broker WebSocket é `ws://localhost:9001`. O broker precisa aceitar conexões WebSocket nesse endereço.
 
+Para gerar o bundle estático, use `npm run build`; para pré-visualizá-lo, `npm run preview`. Requer Node.js 20+.
+
 As variáveis `VITE_*` são incluídas no código entregue ao navegador. Use apenas credenciais de demonstração no ambiente local. Para uso real, consulte `docs/arquitetura-e-modelo-de-dominio.md` antes de expor o sistema.
 
 ## Onde alterar o modelo

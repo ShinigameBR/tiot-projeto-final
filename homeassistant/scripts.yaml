@@ -1,6 +1,7 @@
 # ===========================================================================
-# Scripts reutilizaveis (chamados pelo dashboard, pelas automacoes
-# ou pelo comando de fallback do agente: /rotina_regar).
+# Scripts reutilizaveis (chamados pelo dashboard e por automacoes).
+# O fallback do agente usa comandos proprios (/regar, /atuador etc.) e nao
+# depende destes scripts do Home Assistant.
 # ===========================================================================
 
 rotina_regar_5min:

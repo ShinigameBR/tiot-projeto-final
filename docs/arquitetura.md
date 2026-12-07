@@ -94,7 +94,10 @@ resposta final.
 | `controlar_dispositivo` | `dispositivo`, `acao`, `duracao_min` | MQTT `/set` | executado ou confirmação pendente |
 | `criar_alerta` | `sensor`, `condicao`, `valor` | arquivo JSON | id da regra |
 | `listar_dispositivos` | — | cache MQTT | atuadores + estado |
-| `listar_alertas` | — | memória | regras do usuário |
+| `listar_alertas` | — | arquivo JSON | regras do usuário |
+| `criar_agendamento` | `condicoes`, `operador`, `dispositivo`, `acao`, `duracao_min` | arquivo JSON | id da regra |
+| `listar_agendamentos` | — | arquivo JSON | regras e IDs do usuário |
+| `excluir_agendamento` | `id` | arquivo JSON | remoção pelo ID exato |
 
 **Por que o histórico vem do HA e o presente vem do MQTT:** o broker é ótimo para “agora”
 (retained, latência baixa), mas não guarda série temporal. O `recorder` do HA já persiste
@@ -113,20 +116,22 @@ elimina por construção a classe de falha “LLM publica em tópico arbitrário
 | **Números autorizados** | `WHATSAPP_ALLOWED_NUMBERS`, validado no bot **e** no agente | defesa em profundidade: um número desconhecido não chega ao modelo |
 | **Allowlist de ações** | catálogo fixo em `agent/src/catalogo.js` | impede injeção de tópico e limita o raio de ação do modelo |
 | **Confirmação** | ligações sensíveis pelo agente ou comandos `/regar` e `/atuador` pedem `SIM` por texto; validade de 5 min | reduz acionamentos acidentais e ambiguidade de transcrição |
-| **Limite de tempo** | agente agenda desligamento; simulador aplica teto de 15 min independentemente | o limite não depende do acerto do modelo nem do processo do agente |
+| **Limite de tempo** | agente agenda desligamento; simulador aplica teto por atuador (irrigação: `IRRIGACAO_MAX_MIN`, padrão 15; aerador: 30 min; alimentador: 1 min; bomba do lago: 10 min) | o limite não depende do acerto do modelo nem do processo do agente |
 | **Rate limit** | janela deslizante de 60 s por número | evita loop de custo na API e spam |
 | **Log de auditoria** | JSONL com número, texto, tools e resposta | rastreabilidade exigida no enunciado |
-| **Fallback** | comandos `/status`, `/regar`, `/ventilar`, `/luz`, `/desligar` | o sistema permanece operável sem LLM |
+| **Agendamentos** | dono por número autorizado, catálogo fixo, 1–8 condições e duração limitada | impede criar regras fora do catálogo ou sem responsável |
+| **Fallback** | comandos `/status`, `/regar`, `/ventilar`, `/luz`, `/atuador`, `/desligar`, `/cenario`, `/alertas`, `/agendamentos` e `/cancelar_*` | o sistema permanece operável sem LLM |
 | **Segredos** | `.env` fora do git; sessão `.wwebjs_auth/` ignorada | evita vazamento de token/sessão |
 
 **Escolha de projeto — lista vazia bloqueia tudo.** Se `WHATSAPP_ALLOWED_NUMBERS` não estiver
 configurada, o agente recusa todas as mensagens. Preferimos indisponibilidade a exposição.
 
 Ligações de irrigação, aerador, alimentador e bomba do lago sempre exigem confirmação textual
-quando iniciadas pelo agente. Os comandos diretos `/regar` e `/atuador` também pedem `SIM` por
-texto. A entrada de voz do WhatsApp nunca pode confirmar uma ação sensível. O simulador mantém
-um limite de duração próprio (irrigação: 15 min por padrão, ajustável entre 1 e 60) e repetir
-`ON` não reinicia esse temporizador.
+em pedidos interativos ao agente. Os comandos diretos `/regar` e `/atuador` também pedem `SIM`
+por texto. A entrada de voz do WhatsApp nunca pode confirmar uma ação sensível. Agendamentos
+criados previamente pelo usuário são a exceção deliberada: exigem duração e disparam
+automaticamente na transição da condição. O simulador mantém um limite de duração próprio
+(irrigação: 15 min por padrão, ajustável entre 1 e 60) e repetir `ON` não reinicia esse temporizador.
 
 ---
 
@@ -137,7 +142,8 @@ um limite de duração próprio (irrigação: 15 min por padrão, ajustável ent
 | Estação para de publicar | `expire_after: 45s` no `binary_sensor` | HA marca `unavailable`; automação avisa no WhatsApp |
 | Agente LLM indisponível | `try/catch` no fluxo | resposta orientando usar comandos diretos |
 | Broker reinicia | `retain` + reconexão automática | entidades recuperam último estado |
-| Irrigação esquecida ligada | timer do agente **e** teto do simulador | desligamento automático em 15 min |
+| Irrigação esquecida ligada | timer do agente **e** teto do simulador | desligamento automático no limite do atuador (15 min para irrigação) |
+| Transcrição de áudio falha | erro tratado no bot | usuário recebe aviso para enviar texto; nada é publicado no agente |
 | Navegador perde conexão | reconexão `mqtt.js` + indicador no HUD | 3D mostra “sem conexão com o broker” |
 
 O cenário `falha_sensor` existe justamente para **demonstrar** esse caminho no vídeo.

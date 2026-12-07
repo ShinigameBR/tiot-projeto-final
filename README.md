@@ -77,10 +77,19 @@ Copy-Item farm3d/.env.example farm3d/.env
 Copy-Item homeassistant/secrets.example.yaml homeassistant/secrets.yaml
 ```
 
-Preencha `.env` com `MQTT_PASS`, `LLM_API_KEY` e `WHATSAPP_ALLOWED_NUMBERS`. O exemplo usa
-`LLM_MODEL=openai/gpt-oss-20b`, compatível com chamadas das ferramentas do agente. Use a mesma
-senha MQTT em `farm3d/.env` como `VITE_MQTT_PASS`. Preencha `homeassistant/secrets.yaml`
-com o número que receberá alertas. Esses arquivos são locais e ignorados pelo Git.
+Preencha `.env` com:
+
+- `MQTT_PASS` — a mesma senha gravada em `mosquitto/config/passwd`;
+- `LLM_API_KEY` — chave do provedor compatível com OpenAI. O exemplo usa
+  `LLM_MODEL=openai/gpt-oss-20b`, compatível com chamadas das ferramentas do agente;
+- `WHATSAPP_ALLOWED_NUMBERS` — números autorizados (DDI+DDD+número, só dígitos), separados por vírgula;
+- `WHATSAPP_ALERT_NUMBER` — destino dos alertas automáticos e dos avisos de limite de segurança do simulador;
+- `HA_TOKEN` — token de longa duração do Home Assistant, necessário para `consultar_historico`.
+
+As variáveis `WHATSAPP_AUDIO_*` controlam a transcrição de áudio e são opcionais. Em
+`farm3d/.env`, use a mesma senha MQTT em `VITE_MQTT_PASS`, o usuário em `VITE_MQTT_USER` e o
+endereço WebSocket em `VITE_MQTT_WS_URL`. Preencha `homeassistant/secrets.yaml` com o número
+que receberá alertas. Esses arquivos são locais e ignorados pelo Git.
 
 Gere o arquivo de autenticação do Mosquitto com a mesma senha do `.env`:
 
@@ -110,7 +119,9 @@ bash scripts/iniciar-fazenda.sh
 
 Para parar, use `scripts/parar-fazenda.ps1` no Windows ou `bash scripts/parar-fazenda.sh`.
 Também é possível iniciar cada processo manualmente com `npm start` nas pastas `sensor-sim`,
-`agent` e `whatsapp-bot`, e `npm run dev` em `farm3d`.
+`agent` e `whatsapp-bot`, e `npm run dev` em `farm3d`. No Windows, use
+`-PularInstalacao` para reiniciar sem repetir o `npm ci`. Os testes do agente rodam com
+`npm test` dentro de `agent/`.
 
 A interface interativa fica em `http://localhost:5173`. O painel lateral direito organiza em coluna
 os blocos de **Ações e estado dos equipamentos**, **Ajustes do simulador** e **Logs** (eventos MQTT
@@ -166,10 +177,11 @@ um serviço de visualização separado.
 | `fazenda/sistema/estacao_online` | simulador → broker | Estado da estação: ON ou OFF |
 | `fazenda/sistema/cenario` | simulador → broker | Cenário atual: normal, onda_calor, seca ou falha_sensor |
 | `fazenda/sistema/cenario/set` | Home Assistant/3D/agent → simulador | Solicitação de mudança do cenário |
+| `fazenda/sistema/evento` | simulador → broker/Home Assistant | Evento textual quando um atuador é desligado pelo limite local (ex.: `irrigacao_desligado:limite_maximo`) |
 | `fazenda/rebanho/<métrica>` | simulador → broker | Indicadores do rebanho: bovinos, bezerros, nascimentos, vacinas e vida útil |
 | `fazenda/lago/<métrica>` | simulador → broker | Indicadores do lago: peixes, oxigênio, temperatura, pH, amônia, turbidez, algas, nível e ração |
 | `fazenda/energia/<métrica>` | simulador → broker | Consumo, geração solar e carga da bateria |
-| `fazenda/<atuador>/set` · `fazenda/<atuador>/state` | comandos · simulador | Comando e estado ON/OFF dos equipamentos da estufa, lago e energia |
+| `fazenda/<atuador>/set` · `fazenda/<atuador>/state` | comandos · simulador | Comando e estado ON/OFF dos equipamentos. Caminhos reais: `fazenda/exaustor/...`, `fazenda/lago/aerador/...`, `fazenda/energia/inversor/...` |
 | `fazenda/simulador/ajustes/set` | fazenda 3D → simulador | Ajustes numéricos temporários das leituras |
 | `fazenda/simulador/ajustes/state` | simulador → fazenda 3D | Ajustes temporários atualmente ativos |
 | `fazenda/sistema/voz` | fazenda 3D → Home Assistant | Comando reconhecido e resultado para notificação WhatsApp |
@@ -195,29 +207,26 @@ selecionadas e não constituem um histórico completo de logs.
 
 | Entidade | Origem |
 |---|---|
-| `sensor.fazenda_temperatura` | Discovery |
-| `sensor.fazenda_umidade` | Discovery |
-| `sensor.fazenda_umidade_solo` | Discovery |
-| `sensor.fazenda_luminosidade` | Discovery |
-| `sensor.fazenda_cenario` | Discovery |
-| `sensor.fazenda_bovinos_total`, `sensor.fazenda_bezerros` | Discovery — rebanho |
+| `sensor.fazenda_temperatura`, `sensor.fazenda_umidade`, `sensor.fazenda_umidade_solo`, `sensor.fazenda_luminosidade` | Discovery — estufa |
+| `sensor.fazenda_cenario` | Discovery — cenário atual |
+| `sensor.fazenda_bovinos_total`, `sensor.fazenda_bezerros`, `sensor.fazenda_nascimentos_ano` | Discovery — rebanho |
 | `sensor.fazenda_vacinas_pendentes`, `sensor.fazenda_vida_util_media_anos` | Discovery — indicadores sintéticos do rebanho |
-| `sensor.fazenda_oxigenio_dissolvido`, `sensor.fazenda_ph_agua`, `sensor.fazenda_amonia` | Discovery — lago |
-| `sensor.fazenda_turbidez`, `sensor.fazenda_algas`, `sensor.fazenda_nivel_agua` | Discovery — lago |
-| `sensor.fazenda_consumo_potencia`, `sensor.fazenda_geracao_solar`, `sensor.fazenda_bateria_percentual` | Discovery — energia |
+| `sensor.fazenda_peixes_estimados`, `sensor.fazenda_oxigenio_dissolvido`, `sensor.fazenda_temperatura_agua` | Discovery — lago |
+| `sensor.fazenda_ph_agua`, `sensor.fazenda_amonia`, `sensor.fazenda_turbidez` | Discovery — lago |
+| `sensor.fazenda_algas`, `sensor.fazenda_nivel_agua`, `sensor.fazenda_racao_disponivel` | Discovery — lago |
+| `sensor.fazenda_consumo_potencia`, `sensor.fazenda_consumo_diario`, `sensor.fazenda_geracao_solar` | Discovery — energia |
+| `sensor.fazenda_geracao_solar_diaria`, `sensor.fazenda_bateria_percentual` | Discovery — energia |
 | `binary_sensor.fazenda_estacao_online` | Discovery (`expire_after: 45s`) |
-| `switch.fazenda_exaustor` | Discovery |
-| `switch.fazenda_irrigacao` | Discovery |
-| `switch.fazenda_iluminacao` | Discovery |
-| `switch.fazenda_aerador_lago`, `switch.fazenda_alimentador_peixes`, `switch.fazenda_bomba_lago` | Discovery |
-| `switch.fazenda_inversor_solar` | Discovery |
+| `switch.fazenda_exaustor`, `switch.fazenda_irrigacao`, `switch.fazenda_iluminacao` | Discovery — estufa |
+| `switch.fazenda_aerador_lago`, `switch.fazenda_alimentador_peixes`, `switch.fazenda_bomba_lago` | Discovery — lago |
+| `switch.fazenda_inversor_solar` | Discovery — energia |
 | `select.fazenda_cenario` | Discovery |
 | `sensor.fazenda_mosquitto_clientes_conectados`, `binary_sensor.fazenda_mosquitto_online` | MQTT — atividade e conectividade do Mosquitto |
 | `binary_sensor.fazenda_bot_whatsapp`, `sensor.fazenda_bot_whatsapp_status` | MQTT — conexão e etapa da sessão WhatsApp |
 | `sensor.fazenda_bot_heartbeat` | MQTT — atividade recente do processo do bot |
 | `binary_sensor.fazenda_agent_online`, `sensor.fazenda_agent_heartbeat` | MQTT — disponibilidade e atividade recente do agent |
 | `sensor.fazenda_agent_ultima_saida` | MQTT — saída resumida mais recente do agent |
-| sensor.fazenda_temperatura_media_24h etc. | Integração statistics |
+| `sensor.fazenda_temperatura_media_24h`, `sensor.fazenda_temperatura_maxima_24h`, `sensor.fazenda_umidade_minima_24h` | Integração `statistics` |
 
 **Automações determinísticas** (`homeassistant/automations.yaml`):
 
@@ -237,16 +246,18 @@ selecionadas e não constituem um histórico completo de logs.
 | Tool | O que faz | Fonte dos dados |
 |---|---|---|
 | `ler_sensor` | Leitura atual de um sensor | cache MQTT |
-| `consultar_historico` | Média, mín, máx e tendência em N horas | API REST do HA (`/api/history`) |
+| `consultar_historico` | Média, mín, máx e tendência em N horas | API REST do HA (`/api/history/period`) |
 | `controlar_dispositivo` | Liga/desliga atuador, com duração opcional | MQTT (`/set`) |
 | `criar_alerta` | Cria alerta persistente com limiar do usuário | `agent/data/alertas.json` |
 | `listar_dispositivos` | Atuadores e estado atual | cache MQTT |
-| `listar_alertas` | Alertas criados pelo usuário | memória do agente |
+| `listar_alertas` | Alertas criados pelo usuário | `agent/data/alertas.json` |
 | `criar_agendamento` | Regra `todas` (AND) ou `qualquer` (OR), com 1–8 condições | `agent/data/agendamentos.json` |
 | `listar_agendamentos` | Lista regras e IDs do número autorizado | arquivo JSON |
 | `excluir_agendamento` | Exclui pelo ID exato | arquivo JSON |
 
-> 9 ferramentas implementadas. As regras disparam na transição de falso para verdadeiro e rearmam quando deixam de ser atendidas. O primeiro conjunto de leituras após reinício é apenas a linha de base.
+> 9 ferramentas implementadas. Os agendamentos disparam na transição de falso para verdadeiro
+> e rearmam quando deixam de ser atendidos; o primeiro conjunto de leituras após reinício é
+> apenas a linha de base. Alertas personalizados usam borda de subida com cooldown de 10 min.
 
 ---
 
@@ -256,12 +267,12 @@ selecionadas e não constituem um histórico completo de logs.
 |---|---|---|
 | **Números autorizados** | `whatsapp-bot` + `agent` | `WHATSAPP_ALLOWED_NUMBERS`; lista vazia = ninguém autorizado |
 | **Allowlist de ações** | `agent/src/catalogo.js` | O LLM escolhe nomes de um catálogo; **nunca** tópicos MQTT arbitrários |
-| **Confirmação** | agente + fazenda 3D | Ações sensíveis exigem `SIM` no WhatsApp ou confirmação explícita no navegador |
+| **Confirmação** | agente + fazenda 3D | Ações sensíveis exigem `SIM` no WhatsApp ou confirmação explícita no navegador; agendamentos previamente criados exigem duração e disparam automaticamente |
 | **Limite de tempo** | agente + simulador | Irrigação até 15 min; aerador 30 min; alimentador 1 min; bomba do lago 10 min. O simulador aplica o teto localmente |
 | **Rate limit** | `agent/src/seguranca.js` | `BOT_RATE_LIMIT_PER_MIN` mensagens por número |
 | **Log de auditoria** | `agent/data/auditoria.jsonl` | JSONL com número, mensagem, tools chamadas e resposta |
 | **Telemetria no HA** | MQTT + entidades de monitoramento | Exibe estados e atividade operacional resumida do broker, do bot e do agent |
-| **Fallback** | `agent/src/index.js` | `/status`, `/regar`, `/ventilar`, `/luz`, `/desligar` funcionam sem LLM |
+| **Fallback** | `agent/src/index.js` | `/status`, `/regar`, `/ventilar`, `/luz`, `/atuador`, `/desligar`, `/cenario`, `/alertas`, `/agendamentos` e `/cancelar_*` funcionam sem LLM |
 | **Segredos** | `.env` + `.gitignore` | Token, senha do broker e chave da API fora do repositório |
 | **Agendamentos** | `agent/src/agendamentos.js` | Dono por número autorizado, catálogo fixo, duração limitada e disparo por transição |
 | **Ajustes visuais** | `sensor-sim/src/entidades.js` | Chaves aceitas e faixas numéricas validadas antes de publicar telemetria |
@@ -294,9 +305,13 @@ Como foi a temperatura nas últimas 3 horas?
 Me avisa quando a umidade cair abaixo de 40%.
 Liga a irrigação por 8 minutos.        -> pede confirmação -> SIM
 Desliga tudo.
+/regar 5                               -> pede confirmação -> SIM
 /atuador aerador_lago on 10
+/alertas
+/cancelar_alerta <id>
 /agendamentos
 /cancelar_agendamento <id>
+/cenario seca
 ```
 
 No simulador 3D, a transcrição de voz precisa ser revisada antes da execução. Mensagens de voz no
@@ -322,7 +337,7 @@ Depois envie uma mensagem de um número **não autorizado** — ela é ignorada 
 | Agente LLM com ≥ 3 tools | ✅ (9) | `agent/src/ferramentas.js` |
 | Regras com 1–8 sensores (AND/OR) e CRUD | ✅ | `agent/src/agendamentos.js` |
 | Indicadores de rebanho, lago e energia | ✅ simulados | `sensor-sim/`, `farm3d/`, `homeassistant/` |
-| Reconhecimento de fala e transcrição | ✅ no navegador compatível | `farm3d/src/main.js` |
+| Reconhecimento de fala e transcrição | ✅ no navegador compatível | `farm3d/src/presentation/voice-controller.js` |
 | Ajuste visual e publicação MQTT de leituras | ✅ | `farm3d/` + `sensor-sim/` |
 | Limites e allowlist de comandos | ✅ para demonstração local | seção 7 |
 | Desafio criativo | ✅ (2) | resumo diário 18h + gêmeo digital 3D |
@@ -340,9 +355,11 @@ Depois envie uma mensagem de um número **não autorizado** — ela é ignorada 
 | Agente responde “dificuldade com o modelo” | chave, acesso ou ID do modelo | confira `LLM_API_KEY` e `LLM_MODEL`; teste `openai/gpt-oss-20b`, listado pelo Groq com tool use |
 | `consultar_historico` falha | `HA_TOKEN` ausente | gere token de longa duração |
 | 3D não conecta | broker sem WebSocket | verifique a porta `9001` em `docker compose ps` |
-| QR Code não aparece | Chromium do puppeteer | `npm install` completo em `whatsapp-bot` |
+| QR Code não aparece | Chromium do puppeteer | rode `npm ci` em `whatsapp-bot` e reinstale o Chromium do puppeteer |
 | Script não inicia | `.env` ou `mosquitto/config/passwd` ausente | siga a seção 3; a senha de `passwd`, `.env` e `farm3d/.env` deve coincidir |
 | Voz indisponível | navegador sem suporte/permissão de microfone | use navegador compatível, permita o microfone e acesse por localhost ou HTTPS |
+| Áudio do WhatsApp não transcreve | transcrição desativada, `LLM_API_KEY` ausente ou provedor sem `/audio/transcriptions` | confira `WHATSAPP_AUDIO_TRANSCRIPTION_ENABLED`, `WHATSAPP_AUDIO_MODEL` e `LLM_BASE_URL`; envie texto como alternativa |
+| 3D não envia comandos ou ajustes | credenciais/URL WebSocket divergentes em `farm3d/.env` | alinhe `VITE_MQTT_WS_URL`, `VITE_MQTT_USER` e `VITE_MQTT_PASS` com o broker e reinicie `npm run dev` |
 
 ---
 
